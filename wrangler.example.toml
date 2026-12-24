@@ -13,7 +13,7 @@ pages_build_output_dir = "dist"
 
 [[kv_namespaces]]
 binding = "CMS_KV"
-id = "PASTE_YOUR_32_CHAR_KV_NAMESPACE_ID_HERE"
+id = "f904116d660943d6b023140c9f052c7d"
 
 [[r2_buckets]]
 binding = "MEDIA_BUCKET"
