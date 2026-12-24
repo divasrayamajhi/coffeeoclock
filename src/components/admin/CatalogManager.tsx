@@ -61,7 +61,7 @@ export function CatalogManager() {
     upsertCatalogItem({
       ...editing,
       name: editing.name.trim(),
-      unitLabel: editing.unitLabel.trim() || 'Per Serving',
+      unitLabel: editing.unitLabel.trim(),
       subcategory: editing.subcategory.trim(),
       description: editing.description.trim(),
       notes: editing.notes.trim(),
@@ -148,7 +148,7 @@ export function CatalogManager() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">Category</label>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">Page Section</label>
               <select
                 value={editing.category}
                 onChange={(e) =>
@@ -162,6 +162,19 @@ export function CatalogManager() {
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                Menu Category <span className="text-[#8A8177] font-normal">(optional — shown inline on menu)</span>
+              </label>
+              <input
+                type="text"
+                value={editing.subcategory}
+                onChange={(e) => setEditing({ ...editing, subcategory: e.target.value })}
+                placeholder="e.g. Espresso Bar, Filter Bar, Cold Brew"
+                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+              />
             </div>
 
             <div>
@@ -180,27 +193,13 @@ export function CatalogManager() {
 
             <div>
               <label className="block text-xs font-medium text-[#2A2521] mb-1">
-                Unit / Format <span className="text-[#B91C1C]">*</span>
+                Unit / Serving Size <span className="text-[#8A8177] font-normal">(optional)</span>
               </label>
               <input
                 type="text"
-                required
                 value={editing.unitLabel}
                 onChange={(e) => setEditing({ ...editing, unitLabel: e.target.value })}
                 placeholder="e.g. Per Cup, Double Shot, 250g Bag"
-                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">
-                Subcategory <span className="text-[#8A8177] font-normal">(optional)</span>
-              </label>
-              <input
-                type="text"
-                value={editing.subcategory}
-                onChange={(e) => setEditing({ ...editing, subcategory: e.target.value })}
-                placeholder="e.g. Espresso Bar, Cold Brew"
                 className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
               />
             </div>
@@ -349,7 +348,7 @@ export function CatalogManager() {
                       </div>
                     </td>
                     <td className="py-3 px-4 text-xs text-[#5C554E]">
-                      {CATEGORY_LABELS[item.category]} · {item.subcategory}
+                      {[CATEGORY_LABELS[item.category], item.subcategory].filter(Boolean).join(' · ')}
                     </td>
                     <td className="py-3 px-4 text-right">
                       {inlinePriceId === item.id ? (

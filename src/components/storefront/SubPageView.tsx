@@ -740,6 +740,15 @@ function PageBlockRenderer({
   }
 
   if (block.type === 'menu-pricing') {
+    const CATEGORY_FALLBACK: Record<string, string> = {
+      'cafe-menu': 'House Menu',
+      beans: 'Roastery Beans',
+      training: 'Barista Training',
+      baking: 'Baking Academy',
+      events: 'Events & Workshops',
+      equipment: 'Brew Gear',
+    };
+
     const items = data.catalog
       .filter((item) => item.available)
       .filter((item) =>
@@ -776,61 +785,111 @@ function PageBlockRenderer({
               No items listed in this category yet.
             </p>
           ) : (
-            <div
-              className={`divide-y ${
-                isDark
-                  ? 'divide-white/12 border-t border-b border-white/12'
-                  : 'divide-black/10 border-t border-b border-black/10'
-              }`}
-            >
-              {items.map((item) => {
-                const metaLine = [item.subcategory, item.availabilityLabel]
-                  .map((s) => s?.trim())
-                  .filter(Boolean)
-                  .join(' · ');
-                const desc = item.description?.trim();
-                const notes = item.notes?.trim();
+            <div>
+              <div
+                className="hidden md:grid md:grid-cols-12 gap-x-6 pb-3 text-[11px] font-medium tracking-[0.12em] uppercase"
+                style={{ color: mutedColor }}
+              >
+                <div className="md:col-span-5">Item</div>
+                <div className="md:col-span-3">Category</div>
+                <div className="md:col-span-4 text-right">Price</div>
+              </div>
 
-                return (
-                  <div
-                    key={item.id}
-                    className="py-5 flex items-start justify-between gap-6 sm:gap-10"
-                  >
-                    <div className="min-w-0 flex-1">
-                      {metaLine && (
-                        <div className="text-[11px] tracking-wide mb-0.5" style={{ color: mutedColor }}>
-                          {metaLine}
+              <div
+                className={`divide-y ${
+                  isDark
+                    ? 'divide-white/12 border-t border-b border-white/12'
+                    : 'divide-black/10 border-t border-b border-black/10'
+                }`}
+              >
+                {items.map((item) => {
+                  const categoryLabel =
+                    item.subcategory?.trim() || CATEGORY_FALLBACK[item.category] || '';
+                  const unitLabel = item.unitLabel?.trim();
+                  const desc = item.description?.trim();
+                  const notes = item.notes?.trim();
+
+                  return (
+                    <div key={item.id} className="py-4 sm:py-5">
+                      {/* Single-line primary row: Title | Category | Price */}
+                      <div className="flex items-baseline justify-between gap-3 md:grid md:grid-cols-12 md:gap-x-6 md:items-baseline">
+                        <div className="min-w-0 flex-1 md:col-span-5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 md:block">
+                          <h3 className="font-editorial text-base sm:text-lg lg:text-[1.25rem] font-medium leading-snug">
+                            {item.name}
+                          </h3>
+                          {categoryLabel && (
+                            <span
+                              className="md:hidden text-[11px] sm:text-xs font-normal tracking-wide"
+                              style={{ color: mutedColor }}
+                            >
+                              · {categoryLabel}
+                            </span>
+                          )}
                         </div>
-                      )}
-                      <h3 className="font-editorial text-lg sm:text-xl lg:text-[1.4rem] font-medium leading-snug">
-                        {item.name}
-                      </h3>
-                      {desc && (
-                        <p
-                          className="text-xs sm:text-[13px] leading-relaxed mt-1 max-w-2xl"
+
+                        <div
+                          className="hidden md:block md:col-span-3 text-xs lg:text-[13px] tracking-wide truncate"
                           style={{ color: mutedColor }}
                         >
-                          {desc}
-                        </p>
-                      )}
-                      {notes && (
-                        <p className="text-[11px] mt-1 font-medium" style={{ color: accentColor }}>
-                          {notes}
-                        </p>
-                      )}
-                    </div>
+                          {categoryLabel}
+                        </div>
 
-                    <div className="shrink-0 text-right pt-0.5">
-                      <div className="font-mono text-base sm:text-[17px] font-medium tabular-nums">
-                        {formatNpr(item.priceNpr)}
+                        <div className="shrink-0 md:col-span-4 text-right flex flex-wrap items-baseline justify-end gap-x-1.5">
+                          <span className="font-mono text-sm sm:text-base font-medium tabular-nums whitespace-nowrap">
+                            {formatNpr(item.priceNpr)}
+                          </span>
+                          {unitLabel && (
+                            <span
+                              className="hidden sm:inline text-[11px] whitespace-nowrap"
+                              style={{ color: mutedColor }}
+                            >
+                              / {unitLabel}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-xs mt-0.5" style={{ color: mutedColor }}>
-                        {item.unitLabel || 'Per Serving'}
-                      </div>
+
+                      {/* Optional small description & tasting notes cleanly underneath the title */}
+                      {(desc || notes || unitLabel) && (
+                        <div
+                          className={
+                            !desc && !notes
+                              ? 'sm:hidden mt-1'
+                              : 'mt-1 md:grid md:grid-cols-12 md:gap-x-6'
+                          }
+                        >
+                          <div className="md:col-span-8">
+                            {unitLabel && (
+                              <p
+                                className="sm:hidden text-[11px] mb-0.5"
+                                style={{ color: mutedColor }}
+                              >
+                                {unitLabel}
+                              </p>
+                            )}
+                            {desc && (
+                              <p
+                                className="text-xs leading-relaxed"
+                                style={{ color: mutedColor }}
+                              >
+                                {desc}
+                              </p>
+                            )}
+                            {notes && (
+                              <p
+                                className="text-[11px] mt-0.5 font-medium"
+                                style={{ color: accentColor }}
+                              >
+                                {notes}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                      )}
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
           )}
         </ScrollReveal>
