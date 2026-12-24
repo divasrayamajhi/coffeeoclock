@@ -7,7 +7,7 @@ import { optimizeImageFile } from '../../utils/mediaOptimizer';
 import { MediaRenderer } from '../MediaRenderer';
 
 const CATEGORY_LABELS: Record<CatalogCategory, string> = {
-  'cafe-menu': 'Café Menu',
+  'cafe-menu': 'House Menu (Café)',
   beans: 'Roastery Beans',
   training: 'Barista Training',
   baking: 'Baking Academy',
@@ -43,13 +43,13 @@ export function CatalogManager() {
       id: createId('cat'),
       name: '',
       category: filterCat === 'all' ? 'cafe-menu' : filterCat,
-      subcategory: 'House Selection',
+      subcategory: '',
       priceNpr: 320,
       unitLabel: 'Per Serving',
       description: '',
       notes: '',
-      availabilityLabel: 'Daily',
-      imageUrl: data.media.find((m) => m.type === 'photo')?.url || '',
+      availabilityLabel: '',
+      imageUrl: '',
       available: true,
       order: data.catalog.length + 1,
     });
@@ -60,6 +60,12 @@ export function CatalogManager() {
     if (!editing) return;
     upsertCatalogItem({
       ...editing,
+      name: editing.name.trim(),
+      unitLabel: editing.unitLabel.trim() || 'Per Serving',
+      subcategory: editing.subcategory.trim(),
+      description: editing.description.trim(),
+      notes: editing.notes.trim(),
+      availabilityLabel: editing.availabilityLabel.trim(),
       priceNpr: Math.max(0, Number(editing.priceNpr) || 0),
     });
     setEditing(null);
@@ -128,12 +134,15 @@ export function CatalogManager() {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">Title</label>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                Title <span className="text-[#B91C1C]">*</span>
+              </label>
               <input
                 type="text"
                 required
                 value={editing.name}
                 onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+                placeholder="e.g. Iced Spanish Latte"
                 className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
               />
             </div>
@@ -156,28 +165,9 @@ export function CatalogManager() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">Subcategory</label>
-              <input
-                type="text"
-                required
-                value={editing.subcategory}
-                onChange={(e) => setEditing({ ...editing, subcategory: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">Availability Label</label>
-              <input
-                type="text"
-                value={editing.availabilityLabel}
-                onChange={(e) => setEditing({ ...editing, availabilityLabel: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
-              />
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">Price (NPR)</label>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                Price (NPR) <span className="text-[#B91C1C]">*</span>
+              </label>
               <input
                 type="number"
                 min={0}
@@ -189,33 +179,67 @@ export function CatalogManager() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">Unit / Format</label>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                Unit / Format <span className="text-[#B91C1C]">*</span>
+              </label>
               <input
                 type="text"
                 required
                 value={editing.unitLabel}
                 onChange={(e) => setEditing({ ...editing, unitLabel: e.target.value })}
+                placeholder="e.g. Per Cup, Double Shot, 250g Bag"
+                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                Subcategory <span className="text-[#8A8177] font-normal">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={editing.subcategory}
+                onChange={(e) => setEditing({ ...editing, subcategory: e.target.value })}
+                placeholder="e.g. Espresso Bar, Cold Brew"
+                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                Availability Label <span className="text-[#8A8177] font-normal">(optional)</span>
+              </label>
+              <input
+                type="text"
+                value={editing.availabilityLabel}
+                onChange={(e) => setEditing({ ...editing, availabilityLabel: e.target.value })}
+                placeholder="e.g. Daily, Seasonal"
                 className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
               />
             </div>
 
             <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">Tasting Notes / Highlights</label>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                Description <span className="text-[#8A8177] font-normal">(optional — shown in small text under the title)</span>
+              </label>
+              <textarea
+                rows={2}
+                value={editing.description}
+                onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                placeholder="Optional short description shown beneath the item title on the menu"
+                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+              />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                Tasting Notes / Highlights <span className="text-[#8A8177] font-normal">(optional)</span>
+              </label>
               <input
                 type="text"
                 value={editing.notes}
                 onChange={(e) => setEditing({ ...editing, notes: e.target.value })}
-                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
-              />
-            </div>
-
-            <div className="md:col-span-2">
-              <label className="block text-xs font-medium text-[#2A2521] mb-1">Description</label>
-              <textarea
-                rows={3}
-                required
-                value={editing.description}
-                onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+                placeholder="e.g. Caramel · Hazelnut · Smooth finish"
                 className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
               />
             </div>

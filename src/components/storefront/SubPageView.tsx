@@ -783,42 +783,54 @@ function PageBlockRenderer({
                   : 'divide-black/10 border-t border-b border-black/10'
               }`}
             >
-              {items.map((item) => (
-                <div
-                  key={item.id}
-                  className="py-6 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-baseline"
-                >
-                  <div className="md:col-span-4">
-                    <div className="text-xs mb-1" style={{ color: mutedColor }}>
-                      {item.subcategory}
-                      {item.availabilityLabel ? ` · ${item.availabilityLabel}` : ''}
-                    </div>
-                    <h3 className="font-editorial text-xl lg:text-2xl font-medium leading-snug">
-                      {item.name}
-                    </h3>
-                  </div>
+              {items.map((item) => {
+                const metaLine = [item.subcategory, item.availabilityLabel]
+                  .map((s) => s?.trim())
+                  .filter(Boolean)
+                  .join(' · ');
+                const desc = item.description?.trim();
+                const notes = item.notes?.trim();
 
-                  <div className="md:col-span-5">
-                    <p className="text-sm leading-relaxed" style={{ color: mutedColor }}>
-                      {item.description}
-                    </p>
-                    {item.notes && (
-                      <p className="text-xs mt-2 font-medium" style={{ color: accentColor }}>
-                        {item.notes}
-                      </p>
-                    )}
-                  </div>
+                return (
+                  <div
+                    key={item.id}
+                    className="py-5 flex items-start justify-between gap-6 sm:gap-10"
+                  >
+                    <div className="min-w-0 flex-1">
+                      {metaLine && (
+                        <div className="text-[11px] tracking-wide mb-0.5" style={{ color: mutedColor }}>
+                          {metaLine}
+                        </div>
+                      )}
+                      <h3 className="font-editorial text-lg sm:text-xl lg:text-[1.4rem] font-medium leading-snug">
+                        {item.name}
+                      </h3>
+                      {desc && (
+                        <p
+                          className="text-xs sm:text-[13px] leading-relaxed mt-1 max-w-2xl"
+                          style={{ color: mutedColor }}
+                        >
+                          {desc}
+                        </p>
+                      )}
+                      {notes && (
+                        <p className="text-[11px] mt-1 font-medium" style={{ color: accentColor }}>
+                          {notes}
+                        </p>
+                      )}
+                    </div>
 
-                  <div className="md:col-span-3 md:text-right">
-                    <div className="font-mono text-base font-medium tabular-nums">
-                      {formatNpr(item.priceNpr)}
-                    </div>
-                    <div className="text-xs mt-0.5" style={{ color: mutedColor }}>
-                      {item.unitLabel}
+                    <div className="shrink-0 text-right pt-0.5">
+                      <div className="font-mono text-base sm:text-[17px] font-medium tabular-nums">
+                        {formatNpr(item.priceNpr)}
+                      </div>
+                      <div className="text-xs mt-0.5" style={{ color: mutedColor }}>
+                        {item.unitLabel || 'Per Serving'}
+                      </div>
                     </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </ScrollReveal>

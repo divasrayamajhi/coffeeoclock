@@ -173,14 +173,20 @@ export async function saveRemoteCms(
   try {
     // Strip private submissions before sending to public CMS KV blob
     const publicPayload: CmsData = { ...cms, submissions: [] };
+    const serialized = JSON.stringify(publicPayload);
     const res = await fetch('/api/cms', {
-      method: 'PUT',
+      method: 'POST',
       headers: authHeaders({ 'Content-Type': 'application/json' }),
-      body: JSON.stringify(publicPayload),
+      body: serialized,
+      ...(serialized.length < 60000 ? { keepalive: true } : {}),
     });
     const json = await parseJsonSafe<{ ok?: boolean; updatedAt?: string; error?: string }>(res);
     if (!res.ok) {
-      return { ok: false, status: res.status, error: json?.error || 'Failed to save CMS changes.' };
+      return {
+        ok: false,
+        status: res.status,
+        error: json?.error || `Failed to save CMS changes (HTTP ${res.status}).`,
+      };
     }
     return { ok: true, status: res.status, updatedAt: json?.updatedAt };
   } catch {

@@ -47,7 +47,8 @@ interface AdminDashboardProps {
 }
 
 export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
-  const { data, adminId, syncStatus, logoutAdmin, storageWarning, clearStorageWarning } = useCms();
+  const { data, adminId, syncStatus, saveNow, logoutAdmin, storageWarning, clearStorageWarning } =
+    useCms();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
 
   const unreadSubmissions = data.submissions.filter((s) => s.status === 'new').length;
@@ -238,14 +239,25 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
               <AlertTriangle className="w-4 h-4 shrink-0" />
               <span>{storageWarning}</span>
             </div>
-            <button
-              type="button"
-              onClick={clearStorageWarning}
-              aria-label="Dismiss"
-              className="p-1 cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              {syncStatus === 'error' && (
+                <button
+                  type="button"
+                  onClick={() => void saveNow()}
+                  className="px-2.5 py-1 text-[11px] font-semibold bg-[#78350F] text-white rounded hover:opacity-90 cursor-pointer"
+                >
+                  Retry Save
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={clearStorageWarning}
+                aria-label="Dismiss"
+                className="p-1 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
           </div>
         )}
 

@@ -237,7 +237,7 @@ async function startServer() {
     next();
   });
 
-  app.use('/api/cms', express.json({ limit: '4mb' }));
+  app.use('/api/cms', express.json({ limit: '8mb' }));
   app.use('/api/auth', express.json({ limit: '32kb' }));
   app.use('/api/submissions', express.json({ limit: '128kb' }));
 
@@ -454,8 +454,8 @@ async function startServer() {
     res.json({ data: stored ? stripPrivateCmsFields(stored) : null });
   });
 
-  // 8. Authenticated CMS Save
-  app.put('/api/cms', requireAdmin, (req, res) => {
+  // 8. Authenticated CMS Save (supports both POST and PUT)
+  const handleSaveCms = (req: Request, res: Response) => {
     const payload = req.body as Record<string, unknown> | null;
     if (!payload || typeof payload !== 'object' || !payload.settings || !Array.isArray(payload.pages)) {
       res.status(400).json({ error: 'Invalid CMS payload structure.' });
@@ -465,7 +465,9 @@ async function startServer() {
     sanitized.updatedAt = new Date().toISOString();
     writeJsonFile(CMS_FILE, sanitized);
     res.json({ ok: true, updatedAt: sanitized.updatedAt });
-  });
+  };
+  app.put('/api/cms', requireAdmin, handleSaveCms);
+  app.post('/api/cms', requireAdmin, handleSaveCms);
 
   // 9. Public Visitor Form Submission
   app.post('/api/submissions', (req, res) => {

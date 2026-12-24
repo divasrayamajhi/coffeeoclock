@@ -43,6 +43,7 @@ interface CmsContextValue {
   syncStatus: SyncStatus;
   storageWarning: string | null;
   clearStorageWarning: () => void;
+  saveNow: () => Promise<boolean>;
   refreshAuthStatus: () => Promise<AuthStatusResponse>;
   setupAdmin: (
     adminId: string,
@@ -310,7 +311,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
             res.error || 'Could not sync changes to backend storage. Check your Cloudflare KV binding.'
           );
         }
-      }, 450);
+      }, 150);
     }
   }, [data, isAdminAuthed]);
 
@@ -734,6 +735,34 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     setStorageWarning(null);
   }, []);
 
+  const saveNow = useCallback(async (): Promise<boolean> => {
+    if (!isAdminAuthed) return false;
+    if (saveTimerRef.current) {
+      window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    setSyncStatus('saving');
+    const res = await saveRemoteCms({ ...data, submissions: [] });
+    if (res.ok) {
+      setSyncStatus('saved');
+      setStorageWarning(null);
+      return true;
+    }
+    if (res.status === 401) {
+      clearAuthSession();
+      setIsAdminAuthed(false);
+      setAdminId(null);
+      setSyncStatus('error');
+      setStorageWarning('Your admin session expired. Please sign in again to save changes.');
+      return false;
+    }
+    setSyncStatus('error');
+    setStorageWarning(
+      res.error || 'Could not sync changes to backend storage. Check your Cloudflare KV binding.'
+    );
+    return false;
+  }, [data, isAdminAuthed]);
+
   return (
     <CmsContext.Provider
       value={{
@@ -744,6 +773,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         syncStatus,
         storageWarning,
         clearStorageWarning: () => setStorageWarning(null),
+        saveNow,
         refreshAuthStatus,
         setupAdmin,
         loginAdmin,

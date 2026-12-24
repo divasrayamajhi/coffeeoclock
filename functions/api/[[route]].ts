@@ -76,10 +76,16 @@ function isR2Bucket(value: unknown): value is R2Bucket {
   );
 }
 
+function hasBasicKvMethods(value: unknown): value is KVNamespace {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.get === 'function' && typeof candidate.put === 'function';
+}
+
 function resolveKv(env: Env): KVNamespace | null {
-  if (isKvNamespace(env.CMS_KV)) return env.CMS_KV;
-  if (isKvNamespace(env.cms_kv)) return env.cms_kv;
-  if (isKvNamespace(env.KV)) return env.KV;
+  if (hasBasicKvMethods(env.CMS_KV)) return env.CMS_KV;
+  if (hasBasicKvMethods(env.cms_kv)) return env.cms_kv;
+  if (hasBasicKvMethods(env.KV)) return env.KV;
   for (const [key, val] of Object.entries(env)) {
     if (key === 'ASSETS') continue;
     if (isKvNamespace(val)) return val;
@@ -121,9 +127,10 @@ interface TokenPayload {
 const CMS_DATA_KEY = 'cms:data:v1';
 const SUBMISSIONS_KEY = 'cms:submissions:v1';
 const ADMIN_CRED_KEY = 'cms:auth:admin_v1';
+const SIGNING_SECRET_KEY = 'cms:auth:signing_secret_v1';
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
-const MAX_CMS_BYTES = 4 * 1024 * 1024; // 4 MB JSON guard
+const MAX_CMS_BYTES = 8 * 1024 * 1024; // 8 MB JSON guard
 const SAFE_KEY_REGEX = /^[a-zA-Z0-9._-]{3,120}$/;
 
 const ALLOWED_MEDIA_MIMES = new Set([
@@ -140,20 +147,37 @@ const ALLOWED_MEDIA_MIMES = new Set([
   'application/pdf',
 ]);
 
-// Fallback ephemeral secret if AUTH_SECRET isn't configured yet (rotates per isolate cold start)
-let ephemeralAuthSecret: string | null = null;
+// Cached secret per isolate (persisted in KV when AUTH_SECRET env var isn't set so all Edge isolates match)
+let cachedAuthSecret: string | null = null;
 // Simple in-isolate login throttle (IP -> { count, resetAt })
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 
-function getAuthSecret(env: Env): string {
+async function getAuthSecret(env: Env): Promise<string> {
   const configured = env.AUTH_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
-  if (!ephemeralAuthSecret) {
-    const bytes = new Uint8Array(32);
-    crypto.getRandomValues(bytes);
-    ephemeralAuthSecret = bytesToHex(bytes);
+  if (cachedAuthSecret) return cachedAuthSecret;
+
+  const kv = resolveKv(env);
+  if (kv) {
+    try {
+      const stored = (await kv.get(SIGNING_SECRET_KEY, { type: 'text' })) as string | null;
+      if (stored && stored.length >= 32) {
+        cachedAuthSecret = stored;
+        return stored;
+      }
+      const generated = bytesToHex(crypto.getRandomValues(new Uint8Array(32)));
+      await kv.put(SIGNING_SECRET_KEY, generated);
+      cachedAuthSecret = generated;
+      return generated;
+    } catch {
+      // Fall through to in-memory secret if KV read/write fails
+    }
   }
-  return ephemeralAuthSecret;
+
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  cachedAuthSecret = bytesToHex(bytes);
+  return cachedAuthSecret;
 }
 
 function bytesToHex(bytes: Uint8Array): string {
@@ -340,7 +364,8 @@ async function requireAdmin(request: Request, env: Env): Promise<TokenPayload | 
   if (!auth.startsWith('Bearer ')) return null;
   const token = auth.slice(7).trim();
   if (!token) return null;
-  return verifyToken(token, getAuthSecret(env));
+  const secret = await getAuthSecret(env);
+  return verifyToken(token, secret);
 }
 
 function checkLoginThrottle(ip: string): { allowed: boolean; retryAfterSec?: number } {
@@ -411,6 +436,20 @@ function sanitizeExtension(mime: string, fileName?: string): string {
 }
 
 export async function onRequest(context: PagesContext): Promise<Response> {
+  try {
+    return await handleApiRequest(context);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Unexpected server error';
+    return jsonResponse(
+      context.request,
+      context.env,
+      { error: `Backend error: ${message}` },
+      500
+    );
+  }
+}
+
+async function handleApiRequest(context: PagesContext): Promise<Response> {
   const { request, env } = context;
   const method = request.method.toUpperCase();
 
@@ -518,7 +557,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
     const now = Math.floor(Date.now() / 1000);
     const exp = now + TOKEN_TTL_SECONDS;
-    const token = await signToken({ sub: adminId, iat: now, exp }, getAuthSecret(env));
+    const token = await signToken({ sub: adminId, iat: now, exp }, await getAuthSecret(env));
     return jsonResponse(request, env, {
       ok: true,
       token,
@@ -589,7 +628,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     resetLoginThrottle(clientIp);
     const now = Math.floor(Date.now() / 1000);
     const exp = now + TOKEN_TTL_SECONDS;
-    const token = await signToken({ sub: resolvedAdminId, iat: now, exp }, getAuthSecret(env));
+    const token = await signToken({ sub: resolvedAdminId, iat: now, exp }, await getAuthSecret(env));
     return jsonResponse(request, env, {
       ok: true,
       token,
@@ -676,7 +715,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
     const now = Math.floor(Date.now() / 1000);
     const exp = now + TOKEN_TTL_SECONDS;
-    const token = await signToken({ sub: newAdminId, iat: now, exp }, getAuthSecret(env));
+    const token = await signToken({ sub: newAdminId, iat: now, exp }, await getAuthSecret(env));
     return jsonResponse(request, env, {
       ok: true,
       token,
@@ -700,8 +739,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     return jsonResponse(request, env, { data: stripPrivateCmsFields(stored) });
   }
 
-  // 8. Authenticated CMS Save
-  if (method === 'PUT' && path === '/cms') {
+  // 8. Authenticated CMS Save (supports both POST and PUT)
+  if ((method === 'PUT' || method === 'POST') && path === '/cms') {
     const user = await requireAdmin(request, env);
     if (!user) {
       return jsonResponse(request, env, { error: 'Unauthorized' }, 401);
