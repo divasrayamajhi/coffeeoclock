@@ -124,6 +124,54 @@ export function AdminLoginModal({ onClose, onSuccess }: AdminLoginModalProps) {
           <div className="py-10 text-center text-xs text-[#6B635B]">
             Checking server authentication status...
           </div>
+        ) : authStatus?.runtime === 'cloudflare-pages' &&
+          mode === 'setup' &&
+          !authStatus.kvBound ? (
+          <div className="space-y-4">
+            <div className="text-xs text-[#78350F] bg-[#FEF3C7] border border-[#F59E0B]/40 rounded-lg px-4 py-3 space-y-2 leading-relaxed">
+              <p className="font-semibold text-[#171412]">
+                One step left in Cloudflare Pages: Connect KV Storage
+              </p>
+              <ol className="list-decimal list-inside space-y-1">
+                <li>
+                  In Cloudflare Dashboard &rarr; <strong>Storage &amp; Databases &rarr; KV</strong>,
+                  create a namespace (e.g. <span className="font-mono">coffee-oclock-kv</span>).
+                </li>
+                <li>
+                  Open your Pages project &rarr; <strong>Settings &rarr; Bindings &rarr; Add</strong>
+                  &rarr; <strong>KV namespace</strong> with Variable name{' '}
+                  <span className="font-mono font-semibold">CMS_KV</span> (and optionally add an R2
+                  bucket named <span className="font-mono font-semibold">MEDIA_BUCKET</span>).
+                </li>
+                <li>
+                  Click <strong>Retry deployment</strong> in Cloudflare Pages so the new binding
+                  takes effect, then return here to create your Admin ID &amp; Password.
+                </li>
+              </ol>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 text-xs font-medium text-[#5C554E] hover:text-[#171412] cursor-pointer"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setChecking(true);
+                  refreshAuthStatus().then((status) => {
+                    setMode(status.mode === 'setup-required' ? 'setup' : 'login');
+                    setChecking(false);
+                  });
+                }}
+                className="px-4 py-2 text-xs font-semibold text-white bg-[#171412] hover:bg-[#07503F] rounded-md cursor-pointer"
+              >
+                Re-check Connection
+              </button>
+            </div>
+          </div>
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'setup' && (

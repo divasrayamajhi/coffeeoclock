@@ -50,6 +50,52 @@ interface Env {
   ADMIN_PASSWORD?: string;
   AUTH_SECRET?: string;
   ALLOWED_ORIGIN?: string;
+  [key: string]: unknown;
+}
+
+function isKvNamespace(value: unknown): value is KVNamespace {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.get === 'function' &&
+    typeof candidate.put === 'function' &&
+    typeof candidate.delete === 'function' &&
+    typeof candidate.list === 'function' &&
+    typeof candidate.head !== 'function'
+  );
+}
+
+function isR2Bucket(value: unknown): value is R2Bucket {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.get === 'function' &&
+    typeof candidate.put === 'function' &&
+    typeof candidate.delete === 'function' &&
+    typeof candidate.head === 'function'
+  );
+}
+
+function resolveKv(env: Env): KVNamespace | null {
+  if (isKvNamespace(env.CMS_KV)) return env.CMS_KV;
+  if (isKvNamespace(env.cms_kv)) return env.cms_kv;
+  if (isKvNamespace(env.KV)) return env.KV;
+  for (const [key, val] of Object.entries(env)) {
+    if (key === 'ASSETS') continue;
+    if (isKvNamespace(val)) return val;
+  }
+  return null;
+}
+
+function resolveBucket(env: Env): R2Bucket | null {
+  if (isR2Bucket(env.MEDIA_BUCKET)) return env.MEDIA_BUCKET;
+  if (isR2Bucket(env.media_bucket)) return env.media_bucket;
+  if (isR2Bucket(env.R2_BUCKET)) return env.R2_BUCKET;
+  for (const [key, val] of Object.entries(env)) {
+    if (key === 'ASSETS') continue;
+    if (isR2Bucket(val)) return val;
+  }
+  return null;
 }
 
 interface PagesContext {
@@ -318,9 +364,10 @@ function hasEnvCredentials(env: Env): boolean {
 }
 
 async function getStoredAdminCredential(env: Env): Promise<StoredAdminCredential | null> {
-  if (!env.CMS_KV) return null;
+  const kv = resolveKv(env);
+  if (!kv) return null;
   try {
-    const raw = (await env.CMS_KV.get(ADMIN_CRED_KEY, { type: 'json' })) as StoredAdminCredential | null;
+    const raw = (await kv.get(ADMIN_CRED_KEY, { type: 'json' })) as StoredAdminCredential | null;
     if (raw && typeof raw.adminId === 'string' && typeof raw.hashHex === 'string') {
       return raw;
     }
@@ -375,13 +422,16 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     : [];
   const path = `/${segments.join('/')}`;
 
+  const kv = resolveKv(env);
+  const bucket = resolveBucket(env);
+
   // 1. Health check
   if (method === 'GET' && path === '/health') {
     return jsonResponse(request, env, {
       ok: true,
       runtime: 'cloudflare-pages',
-      kvBound: Boolean(env.CMS_KV),
-      r2Bound: Boolean(env.MEDIA_BUCKET),
+      kvBound: Boolean(kv),
+      r2Bound: Boolean(bucket),
     });
   }
 
@@ -391,8 +441,8 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       return jsonResponse(request, env, {
         configured: true,
         mode: 'env',
-        kvBound: Boolean(env.CMS_KV),
-        r2Bound: Boolean(env.MEDIA_BUCKET),
+        kvBound: Boolean(kv),
+        r2Bound: Boolean(bucket),
         runtime: 'cloudflare-pages',
       });
     }
@@ -401,16 +451,16 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       return jsonResponse(request, env, {
         configured: true,
         mode: 'claimed',
-        kvBound: Boolean(env.CMS_KV),
-        r2Bound: Boolean(env.MEDIA_BUCKET),
+        kvBound: Boolean(kv),
+        r2Bound: Boolean(bucket),
         runtime: 'cloudflare-pages',
       });
     }
     return jsonResponse(request, env, {
       configured: false,
       mode: 'setup-required',
-      kvBound: Boolean(env.CMS_KV),
-      r2Bound: Boolean(env.MEDIA_BUCKET),
+      kvBound: Boolean(kv),
+      r2Bound: Boolean(bucket),
       runtime: 'cloudflare-pages',
     });
   }
@@ -425,11 +475,14 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         403
       );
     }
-    if (!env.CMS_KV) {
+    if (!kv) {
       return jsonResponse(
         request,
         env,
-        { error: 'CMS_KV namespace is not bound in Cloudflare Pages yet.' },
+        {
+          error:
+            'No Cloudflare KV namespace is bound yet. In Cloudflare Pages -> Settings -> Bindings, add a KV namespace named CMS_KV and retry deployment.',
+        },
         503
       );
     }
@@ -457,7 +510,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       iterations: hashed.iterations,
       createdAt: new Date().toISOString(),
     };
-    await env.CMS_KV.put(ADMIN_CRED_KEY, JSON.stringify(record));
+    await kv.put(ADMIN_CRED_KEY, JSON.stringify(record));
 
     const now = Math.floor(Date.now() / 1000);
     const exp = now + TOKEN_TTL_SECONDS;
@@ -571,7 +624,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
         409
       );
     }
-    if (!env.CMS_KV) {
+    if (!kv) {
       return jsonResponse(request, env, { error: 'CMS_KV namespace is not bound.' }, 503);
     }
     const stored = await getStoredAdminCredential(env);
@@ -615,7 +668,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       iterations: hashed.iterations,
       createdAt: new Date().toISOString(),
     };
-    await env.CMS_KV.put(ADMIN_CRED_KEY, JSON.stringify(updated));
+    await kv.put(ADMIN_CRED_KEY, JSON.stringify(updated));
 
     const now = Math.floor(Date.now() / 1000);
     const exp = now + TOKEN_TTL_SECONDS;
@@ -630,10 +683,10 @@ export async function onRequest(context: PagesContext): Promise<Response> {
 
   // 7. Public CMS Read (never includes private submissions)
   if (method === 'GET' && path === '/cms') {
-    if (!env.CMS_KV) {
+    if (!kv) {
       return jsonResponse(request, env, { data: null, kvBound: false });
     }
-    const stored = (await env.CMS_KV.get(CMS_DATA_KEY, { type: 'json' })) as Record<
+    const stored = (await kv.get(CMS_DATA_KEY, { type: 'json' })) as Record<
       string,
       unknown
     > | null;
@@ -649,11 +702,14 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     if (!user) {
       return jsonResponse(request, env, { error: 'Unauthorized' }, 401);
     }
-    if (!env.CMS_KV) {
+    if (!kv) {
       return jsonResponse(
         request,
         env,
-        { error: 'CMS_KV namespace is not bound in Cloudflare Pages.' },
+        {
+          error:
+            'No Cloudflare KV namespace is bound yet. Add a KV binding named CMS_KV in Cloudflare Pages -> Settings -> Bindings and redeploy.',
+        },
         503
       );
     }
@@ -668,7 +724,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     }
     const sanitized = stripPrivateCmsFields(payload);
     sanitized.updatedAt = new Date().toISOString();
-    await env.CMS_KV.put(CMS_DATA_KEY, JSON.stringify(sanitized));
+    await kv.put(CMS_DATA_KEY, JSON.stringify(sanitized));
     return jsonResponse(request, env, { ok: true, updatedAt: sanitized.updatedAt });
   }
 
@@ -709,11 +765,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       payload: cleanFields,
     };
 
-    if (env.CMS_KV) {
+    if (kv) {
       const existing =
-        ((await env.CMS_KV.get(SUBMISSIONS_KEY, { type: 'json' })) as unknown[] | null) || [];
+        ((await kv.get(SUBMISSIONS_KEY, { type: 'json' })) as unknown[] | null) || [];
       const next = [submission, ...existing].slice(0, 500);
-      await env.CMS_KV.put(SUBMISSIONS_KEY, JSON.stringify(next));
+      await kv.put(SUBMISSIONS_KEY, JSON.stringify(next));
     }
 
     return jsonResponse(request, env, { ok: true, submission }, 201);
@@ -725,11 +781,11 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     if (!user) {
       return jsonResponse(request, env, { error: 'Unauthorized' }, 401);
     }
-    if (!env.CMS_KV) {
+    if (!kv) {
       return jsonResponse(request, env, { submissions: [] });
     }
     const submissions =
-      ((await env.CMS_KV.get(SUBMISSIONS_KEY, { type: 'json' })) as unknown[] | null) || [];
+      ((await kv.get(SUBMISSIONS_KEY, { type: 'json' })) as unknown[] | null) || [];
     return jsonResponse(request, env, { submissions });
   }
 
@@ -738,19 +794,19 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     if (!user) {
       return jsonResponse(request, env, { error: 'Unauthorized' }, 401);
     }
-    if (!env.CMS_KV) {
+    if (!kv) {
       return jsonResponse(request, env, { ok: true });
     }
     const targetId = segments[1];
     const existing =
-      ((await env.CMS_KV.get(SUBMISSIONS_KEY, { type: 'json' })) as Array<{
+      ((await kv.get(SUBMISSIONS_KEY, { type: 'json' })) as Array<{
         id: string;
         status?: string;
       }> | null) || [];
 
     if (method === 'DELETE') {
       const next = existing.filter((s) => s.id !== targetId);
-      await env.CMS_KV.put(SUBMISSIONS_KEY, JSON.stringify(next));
+      await kv.put(SUBMISSIONS_KEY, JSON.stringify(next));
       return jsonResponse(request, env, { ok: true });
     }
 
@@ -760,7 +816,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       return jsonResponse(request, env, { error: 'Invalid status value.' }, 400);
     }
     const next = existing.map((s) => (s.id === targetId ? { ...s, status: body.status } : s));
-    await env.CMS_KV.put(SUBMISSIONS_KEY, JSON.stringify(next));
+    await kv.put(SUBMISSIONS_KEY, JSON.stringify(next));
     return jsonResponse(request, env, { ok: true });
   }
 
@@ -770,7 +826,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     if (!user) {
       return jsonResponse(request, env, { error: 'Unauthorized' }, 401);
     }
-    if (!env.MEDIA_BUCKET) {
+    if (!bucket) {
       return jsonResponse(
         request,
         env,
@@ -814,7 +870,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     const rand = bytesToHex(crypto.getRandomValues(new Uint8Array(6)));
     const key = `m_${Date.now().toString(36)}_${rand}.${ext}`;
 
-    await env.MEDIA_BUCKET.put(key, fileBytes, {
+    await bucket.put(key, fileBytes, {
       httpMetadata: {
         contentType: mimeType,
         cacheControl: 'public, max-age=31536000, immutable',
@@ -851,17 +907,17 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       if (!user) {
         return jsonResponse(request, env, { error: 'Unauthorized' }, 401);
       }
-      if (env.MEDIA_BUCKET) {
-        await env.MEDIA_BUCKET.delete(key);
+      if (bucket) {
+        await bucket.delete(key);
       }
       return jsonResponse(request, env, { ok: true });
     }
 
     if (method === 'GET') {
-      if (!env.MEDIA_BUCKET) {
+      if (!bucket) {
         return jsonResponse(request, env, { error: 'Media storage unavailable.' }, 404);
       }
-      const obj = await env.MEDIA_BUCKET.get(key);
+      const obj = await bucket.get(key);
       if (!obj) {
         return jsonResponse(request, env, { error: 'Media file not found.' }, 404);
       }

@@ -1,0 +1,20 @@
+# Optional Wrangler CLI template for Coffee O'Clock Nepal on Cloudflare Pages.
+#
+# IMPORTANT: Keep this file named "wrangler.example.toml" if you manage KV / R2 bindings
+# in the Cloudflare Pages Dashboard (Settings -> Bindings). Having an active "wrangler.toml"
+# in the repo tells Cloudflare Pages to ignore Dashboard bindings and read only from the file.
+#
+# If you prefer Git-based bindings instead of Dashboard bindings, rename this file to
+# "wrangler.toml" and fill in your real KV namespace ID and R2 bucket name below.
+
+name = "coffee-oclock-nepal"
+compatibility_date = "2025-01-15"
+pages_build_output_dir = "dist"
+
+[[kv_namespaces]]
+binding = "CMS_KV"
+id = "PASTE_YOUR_32_CHAR_KV_NAMESPACE_ID_HERE"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "coffee-oclock-media"
