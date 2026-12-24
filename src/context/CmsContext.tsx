@@ -27,6 +27,7 @@ import {
   submitPublicFormApi,
   updateAdminSubmissionStatusApi,
 } from '../utils/apiClient';
+import { resolveMediaUrl } from '../utils/mediaStore';
 
 const STORAGE_KEY = 'coffee_oclock_nepal_cms_v4';
 const SYNC_CHANNEL_NAME = 'coffee_oclock_cms_sync';
@@ -327,6 +328,49 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       document.title = tagline ? `${brand} — ${tagline}` : brand;
     }
   }, [data.settings.brandName, data.settings.tagline]);
+
+  // Keep browser favicon synced live with Admin CMS settings.faviconUrl
+  useEffect(() => {
+    let active = true;
+    const rawUrl = data.settings.faviconUrl?.trim() || '';
+
+    const applyFavicon = async () => {
+      const resolved = rawUrl ? await resolveMediaUrl(rawUrl) : '';
+      if (!active) return;
+
+      const isSafe =
+        !resolved ||
+        resolved.startsWith('https://') ||
+        resolved.startsWith('http://') ||
+        resolved.startsWith('/') ||
+        resolved.startsWith('blob:') ||
+        resolved.startsWith('data:image/');
+      if (!isSafe) return;
+
+      const upsertLink = (id: string, rel: string) => {
+        let link = document.getElementById(id) as HTMLLinkElement | null;
+        if (!resolved) {
+          if (link) link.remove();
+          return;
+        }
+        if (!link) {
+          link = document.createElement('link');
+          link.id = id;
+          link.rel = rel;
+          document.head.appendChild(link);
+        }
+        link.href = resolved;
+      };
+
+      upsertLink('cms-dynamic-favicon', 'icon');
+      upsertLink('cms-dynamic-apple-icon', 'apple-touch-icon');
+    };
+
+    applyFavicon();
+    return () => {
+      active = false;
+    };
+  }, [data.settings.faviconUrl]);
 
   // Apply live Theme CSS variables & Google Fonts dynamically whenever settings.theme changes
   useEffect(() => {

@@ -241,6 +241,7 @@ export const DEFAULT_CMS_DATA: CmsData = {
       heightPx: 34,
       altText: "Coffee O'Clock Nepal",
     },
+    faviconUrl: '',
     whatsapp: {
       enabled: true,
       label: 'WhatsApp Us',

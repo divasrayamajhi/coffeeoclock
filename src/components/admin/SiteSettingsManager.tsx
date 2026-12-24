@@ -1,8 +1,23 @@
 import React, { useEffect, useState } from 'react';
-import { Cloud, Download, HardDrive, KeyRound, RotateCcw, ShieldCheck, Upload } from 'lucide-react';
+import {
+  Cloud,
+  Download,
+  Globe,
+  HardDrive,
+  KeyRound,
+  RotateCcw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
-import { clearMediaStore, getMediaStoreStats } from '../../utils/mediaStore';
-import { formatBytes } from '../../utils/mediaOptimizer';
+import {
+  clearMediaStore,
+  getMediaStoreStats,
+  saveBlobToMediaStore,
+  useResolvedMediaUrl,
+} from '../../utils/mediaStore';
+import { formatBytes, optimizeImageFile } from '../../utils/mediaOptimizer';
 
 export function SiteSettingsManager() {
   const {
@@ -32,6 +47,45 @@ export function SiteSettingsManager() {
     totalBytes: 0,
     totalOriginalBytes: 0,
   });
+  const [faviconUploading, setFaviconUploading] = useState(false);
+  const [faviconStatus, setFaviconStatus] = useState('');
+  const resolvedFaviconUrl = useResolvedMediaUrl(settings.faviconUrl);
+
+  const handleFaviconUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setFaviconUploading(true);
+    setFaviconStatus('');
+    try {
+      const lowerName = file.name.toLowerCase();
+      if (
+        lowerName.endsWith('.ico') ||
+        file.type === 'image/x-icon' ||
+        file.type === 'image/vnd.microsoft.icon'
+      ) {
+        const icoBlob = new Blob([await file.arrayBuffer()], { type: 'image/x-icon' });
+        const saved = await saveBlobToMediaStore(icoBlob, {
+          fileName: file.name,
+          originalBytes: file.size,
+        });
+        updateSettings({ faviconUrl: saved.url });
+        setFaviconStatus(`Uploaded ${file.name} (${formatBytes(saved.sizeBytes)}).`);
+      } else {
+        const optimized = await optimizeImageFile(file, 'cursor');
+        updateSettings({ faviconUrl: optimized.url });
+        setFaviconStatus(
+          `Favicon saved (${formatBytes(optimized.optimizedBytes)}${
+            optimized.savedPercent > 0 ? `, ${optimized.savedPercent}% smaller` : ''
+          }).`
+        );
+      }
+    } catch {
+      setFaviconStatus('Could not process favicon file. Try a PNG, SVG, ICO, or WebP icon.');
+    } finally {
+      setFaviconUploading(false);
+    }
+  };
 
   useEffect(() => {
     if (adminId) setNewAdminId(adminId);
@@ -200,6 +254,85 @@ export function SiteSettingsManager() {
               onChange={(e) => updateSettings({ footerNote: e.target.value })}
               className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
             />
+          </div>
+        </div>
+      </div>
+
+      {/* Browser Favicon */}
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-4">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFECE6]">
+          <div className="flex items-center gap-2">
+            <Globe className="w-4 h-4 text-[#07503F]" />
+            <h3 className="text-sm font-semibold text-[#171412]">Browser Favicon</h3>
+          </div>
+          <span className="text-[11px] text-[#6B635B]">PNG, SVG, ICO, or WebP</span>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center gap-5">
+          {/* Live Browser Tab Preview */}
+          <div className="shrink-0">
+            <div className="text-[11px] font-medium text-[#6B635B] mb-1.5">Browser Tab Preview</div>
+            <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-t-lg rounded-b-sm bg-[#F2F1ED] border border-[#DCD6CC] max-w-[230px]">
+              <div className="w-5 h-5 rounded-xs bg-white border border-black/10 flex items-center justify-center overflow-hidden shrink-0">
+                {resolvedFaviconUrl ? (
+                  <img
+                    src={resolvedFaviconUrl}
+                    alt="Site favicon preview"
+                    className="w-4 h-4 object-contain"
+                  />
+                ) : (
+                  <Globe className="w-3.5 h-3.5 text-[#8A8177]" />
+                )}
+              </div>
+              <span className="text-xs font-medium text-[#171412] truncate">
+                {settings.brandName || "Coffee O'Clock Nepal"}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex-1 space-y-2.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#171412] hover:bg-[#07503F] rounded-md cursor-pointer">
+                <Upload className="w-3.5 h-3.5" />
+                <span>{faviconUploading ? 'Optimizing...' : 'Upload Favicon'}</span>
+                <input
+                  type="file"
+                  accept="image/png,image/svg+xml,image/x-icon,image/vnd.microsoft.icon,image/webp,.ico"
+                  onChange={handleFaviconUpload}
+                  disabled={faviconUploading}
+                  className="hidden"
+                />
+              </label>
+
+              {settings.faviconUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateSettings({ faviconUrl: '' });
+                    setFaviconStatus('Favicon removed.');
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#B91C1C] border border-[#FECACA] hover:bg-[#FEF2F2] rounded-md cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Remove</span>
+                </button>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[11px] font-medium text-[#6B635B] mb-1">
+                Or paste Favicon URL
+              </label>
+              <input
+                type="text"
+                value={settings.faviconUrl || ''}
+                onChange={(e) => updateSettings({ faviconUrl: e.target.value })}
+                placeholder="https://... or uploaded /api/media/... icon"
+                className="w-full px-3 py-2 text-xs font-mono border border-[#DCD6CC] rounded-md bg-[#FAFAF8] focus:bg-white focus:outline-none focus:border-[#07503F]"
+              />
+            </div>
+
+            {faviconStatus && <p className="text-xs text-[#07503F]">{faviconStatus}</p>}
           </div>
         </div>
       </div>

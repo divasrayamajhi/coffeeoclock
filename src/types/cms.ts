@@ -94,6 +94,7 @@ export interface SiteSettings {
   };
   cursor: CursorSettings;
   navbarLogo: NavbarLogoConfig;
+  faviconUrl?: string;
   whatsapp: WhatsAppConfig;
   theme: ThemeSettings;
 }
