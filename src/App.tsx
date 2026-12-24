@@ -6,64 +6,72 @@ import { HomePage } from './components/storefront/HomePage';
 import { SubPageView } from './components/storefront/SubPageView';
 import { EventDetailView } from './components/storefront/EventDetailView';
 import { StorefrontFooter } from './components/storefront/StorefrontFooter';
-import { AdminLoginModal } from './components/admin/AdminLoginModal';
-import { AdminDashboard } from './components/admin/AdminDashboard';
+import { AdminPage } from './components/admin/AdminPage';
 import { useResolvedMediaUrl } from './utils/mediaStore';
 
-function readRouteFromHash(): string {
+function readRouteFromLocation(): string {
+  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
+  if (pathname === '/admin') return '/admin';
+
   const hash = window.location.hash.replace(/^#/, '');
-  if (!hash || hash === '/') return '/';
-  return hash.startsWith('/') ? hash : `/${hash}`;
+  if (hash) {
+    const cleanHash = hash.startsWith('/') ? hash : `/${hash}`;
+    return cleanHash.replace(/\/+$/, '') || '/';
+  }
+
+  return pathname;
 }
 
 function CoffeeOClockApp() {
-  const { data, isAdminAuthed } = useCms();
+  const { data } = useCms();
   const { theme } = data.settings;
   const resolvedBgImage = useResolvedMediaUrl(theme.backgroundImageUrl);
-  const [mode, setMode] = useState<'storefront' | 'admin'>('storefront');
-  const [showLoginModal, setShowLoginModal] = useState(false);
-  const [currentPath, setCurrentPath] = useState<string>(() => readRouteFromHash());
+  const [currentPath, setCurrentPath] = useState<string>(() => readRouteFromLocation());
 
   useEffect(() => {
-    const onHashChange = () => {
-      setCurrentPath(readRouteFromHash());
+    const syncRoute = () => {
+      setCurrentPath(readRouteFromLocation());
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('hashchange', syncRoute);
+    window.addEventListener('popstate', syncRoute);
+    return () => {
+      window.removeEventListener('hashchange', syncRoute);
+      window.removeEventListener('popstate', syncRoute);
+    };
   }, []);
 
   const navigateTo = (targetPath: string) => {
-    const normalized =
+    const raw =
       !targetPath || targetPath === '/'
         ? '/'
         : targetPath.startsWith('/')
         ? targetPath
         : `/${targetPath}`;
+    const normalized = raw.length > 1 ? raw.replace(/\/+$/, '') : raw;
+
     setCurrentPath(normalized);
-    window.location.hash = normalized === '/' ? '' : normalized;
+
+    if (normalized === '/admin') {
+      window.history.pushState(null, '', '/admin');
+    } else {
+      const nextUrl = normalized === '/' ? '/' : `/#${normalized}`;
+      if (window.location.pathname !== '/') {
+        window.history.pushState(null, '', nextUrl);
+      } else {
+        window.location.hash = normalized === '/' ? '' : normalized;
+      }
+    }
+
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  const handleOpenAdmin = () => {
-    if (isAdminAuthed) {
-      setMode('admin');
-      window.scrollTo({ top: 0, behavior: 'auto' });
-    } else {
-      setShowLoginModal(true);
-    }
-  };
-
-  if (mode === 'admin' && isAdminAuthed) {
+  // Dedicated standalone Admin Panel page (/admin or #/admin)
+  if (currentPath === '/admin') {
     return (
-      <AdminDashboard
+      <AdminPage
         onExitAdmin={(targetSlug) => {
-          setMode('storefront');
-          if (targetSlug) {
-            navigateTo(targetSlug);
-          } else {
-            window.scrollTo({ top: 0, behavior: 'auto' });
-          }
+          navigateTo(targetSlug || '/');
         }}
       />
     );
@@ -117,10 +125,7 @@ function CoffeeOClockApp() {
       )}
 
       <div className="relative z-10 min-h-screen flex flex-col">
-        <CustomCursor
-          cursor={data.settings.cursor}
-          active={mode === 'storefront' && !showLoginModal}
-        />
+        <CustomCursor cursor={data.settings.cursor} active={true} />
 
         <StorefrontHeader currentPath={currentPath} onNavigate={navigateTo} />
 
@@ -156,19 +161,8 @@ function CoffeeOClockApp() {
           )}
         </main>
 
-        <StorefrontFooter onNavigate={navigateTo} onOpenAdmin={handleOpenAdmin} />
+        <StorefrontFooter onNavigate={navigateTo} onOpenAdmin={() => navigateTo('/admin')} />
       </div>
-
-      {showLoginModal && (
-        <AdminLoginModal
-          onClose={() => setShowLoginModal(false)}
-          onSuccess={() => {
-            setShowLoginModal(false);
-            setMode('admin');
-            window.scrollTo({ top: 0, behavior: 'auto' });
-          }}
-        />
-      )}
     </div>
   );
 }

@@ -145,14 +145,18 @@ export function StorefrontFooter({ onNavigate, onOpenAdmin }: StorefrontFooterPr
                 YouTube
               </a>
             )}
-            <button
-              type="button"
-              onClick={onOpenAdmin}
+            <a
+              href="/admin"
+              onClick={(e) => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+                e.preventDefault();
+                onOpenAdmin();
+              }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border border-white/20 text-[#E6EEE5] hover:bg-white hover:text-[#131509] transition-colors cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5" />
               <span>Admin Panel</span>
-            </button>
+            </a>
           </div>
         </div>
       </div>

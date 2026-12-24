@@ -214,7 +214,7 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
               </span>
             </span>
             <a
-              href="#/"
+              href="/"
               target="_blank"
               rel="noopener noreferrer"
               className="hidden sm:inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-[#171412] border border-[#DCD6CC] hover:border-[#171412] rounded-md whitespace-nowrap"
