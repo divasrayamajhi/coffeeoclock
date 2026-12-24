@@ -1,0 +1,490 @@
+import React, { useEffect, useState } from 'react';
+import { Cloud, Download, HardDrive, KeyRound, RotateCcw, ShieldCheck, Upload } from 'lucide-react';
+import { useCms } from '../../context/CmsContext';
+import { clearMediaStore, getMediaStoreStats } from '../../utils/mediaStore';
+import { formatBytes } from '../../utils/mediaOptimizer';
+
+export function SiteSettingsManager() {
+  const {
+    data,
+    adminId,
+    authStatus,
+    changeAdminCredentials,
+    updateSettings,
+    exportCmsJson,
+    importCmsJson,
+    resetToDefaults,
+  } = useCms();
+  const { settings } = data;
+  const [importStatus, setImportStatus] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  // Admin credential update state
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newAdminId, setNewAdminId] = useState(adminId || '');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [credSaving, setCredSaving] = useState(false);
+  const [credMessage, setCredMessage] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const [mediaStats, setMediaStats] = useState({
+    count: 0,
+    totalBytes: 0,
+    totalOriginalBytes: 0,
+  });
+
+  useEffect(() => {
+    if (adminId) setNewAdminId(adminId);
+  }, [adminId]);
+
+  useEffect(() => {
+    getMediaStoreStats().then(setMediaStats);
+  }, [data.updatedAt]);
+
+  const handleDownloadBackup = () => {
+    const json = exportCmsJson();
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `coffee-oclock-cms-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportBackup = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = importCmsJson(String(reader.result));
+      setImportStatus(
+        result.ok ? 'CMS backup imported and synced to backend.' : result.error || 'Import failed.'
+      );
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleUpdateCredentials = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCredMessage(null);
+    if (newAdminId.trim().length < 3) {
+      setCredMessage({ ok: false, text: 'Admin ID must be at least 3 characters.' });
+      return;
+    }
+    if (newPassword.length < 8) {
+      setCredMessage({ ok: false, text: 'New password must be at least 8 characters.' });
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setCredMessage({ ok: false, text: 'New passwords do not match.' });
+      return;
+    }
+
+    setCredSaving(true);
+    const res = await changeAdminCredentials({
+      currentPassword,
+      newAdminId: newAdminId.trim(),
+      newPassword,
+    });
+    setCredSaving(false);
+
+    if (res.ok) {
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setCredMessage({
+        ok: true,
+        text: 'Admin ID and password updated on the server.',
+      });
+    } else {
+      setCredMessage({
+        ok: false,
+        text: res.error || 'Could not update admin credentials.',
+      });
+    }
+  };
+
+  return (
+    <div className="space-y-8">
+      <div>
+        <h2 className="text-lg font-semibold text-[#171412]">
+          Site Settings, Security &amp; Cloudflare Hosting
+        </h2>
+        <p className="text-xs text-[#6B635B] mt-0.5">
+          Edit brand details, Bharatpur location, contact numbers, Admin ID &amp; password, Cloudflare bindings, and JSON backups.
+        </p>
+      </div>
+
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-4">
+        <h3 className="text-sm font-semibold text-[#171412] pb-3 border-b border-[#EFECE6]">
+          Brand &amp; Contact Information
+        </h3>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">Brand Wordmark</label>
+            <input
+              type="text"
+              value={settings.brandName}
+              onChange={(e) => updateSettings({ brandName: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8] focus:bg-white focus:outline-none focus:border-[#07503F]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">Primary Email</label>
+            <input
+              type="email"
+              value={settings.primaryEmail}
+              onChange={(e) => updateSettings({ primaryEmail: e.target.value })}
+              className="w-full px-3 py-2 text-sm font-mono border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">Tagline</label>
+            <input
+              type="text"
+              value={settings.tagline}
+              onChange={(e) => updateSettings({ tagline: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">Address</label>
+            <input
+              type="text"
+              value={settings.address}
+              onChange={(e) => updateSettings({ address: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">Opening Hours</label>
+            <input
+              type="text"
+              value={settings.openingHours}
+              onChange={(e) => updateSettings({ openingHours: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">
+              Phone Numbers (comma-separated)
+            </label>
+            <input
+              type="text"
+              value={settings.phones.join(', ')}
+              onChange={(e) =>
+                updateSettings({
+                  phones: e.target.value
+                    .split(',')
+                    .map((p) => p.trim())
+                    .filter(Boolean),
+                })
+              }
+              className="w-full px-3 py-2 text-sm font-mono border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+            />
+          </div>
+
+          <div className="md:col-span-2">
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">Footer Note</label>
+            <textarea
+              rows={2}
+              value={settings.footerNote}
+              onChange={(e) => updateSettings({ footerNote: e.target.value })}
+              className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* Admin ID & Password Management */}
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-5">
+        <div className="flex items-center justify-between gap-3 pb-3 border-b border-[#EFECE6]">
+          <div className="flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#07503F]" />
+            <h3 className="text-sm font-semibold text-[#171412]">
+              Admin ID &amp; Password Authentication
+            </h3>
+          </div>
+          <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#E6EEE5] text-[#07503F]">
+            {authStatus?.mode === 'env' ? 'Cloudflare Env Secrets' : 'Server-Hashed Account'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Signed-In Admin ID</div>
+            <div className="font-mono text-sm font-semibold text-[#171412] mt-1 truncate">
+              {adminId || '—'}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Backend Storage (KV)</div>
+            <div className="font-mono text-sm font-semibold text-[#07503F] mt-1">
+              {authStatus?.kvBound ? 'Connected' : 'Pending Binding'}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Media Storage (R2)</div>
+            <div className="font-mono text-sm font-semibold text-[#07503F] mt-1">
+              {authStatus?.r2Bound ? 'Connected' : 'Pending Binding'}
+            </div>
+          </div>
+        </div>
+
+        {authStatus?.mode === 'env' ? (
+          <p className="text-xs text-[#5C554E] bg-[#FAFAF8] border border-[#EFECE6] rounded-md px-3.5 py-3 leading-relaxed">
+            Your Admin ID and Password are locked to server environment secrets (
+            <span className="font-mono text-[#171412]">ADMIN_ID</span> and{' '}
+            <span className="font-mono text-[#171412]">ADMIN_PASSWORD</span>). To rotate them,
+            update the encrypted secrets in Cloudflare Pages Dashboard &rarr; Settings &rarr;
+            Environment variables and redeploy.
+          </p>
+        ) : (
+          <form onSubmit={handleUpdateCredentials} className="space-y-4 pt-1">
+            <div className="flex items-center gap-2 text-xs font-semibold text-[#171412]">
+              <KeyRound className="w-3.5 h-3.5 text-[#07503F]" />
+              <span>Change Admin ID or Password</span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                  New Admin ID
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={newAdminId}
+                  onChange={(e) => setNewAdminId(e.target.value)}
+                  className="w-full px-3 py-2 text-sm font-mono border border-[#DCD6CC] rounded-md bg-[#FAFAF8] focus:bg-white focus:outline-none focus:border-[#07503F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                  Current Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  placeholder="Verify current password"
+                  className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8] focus:bg-white focus:outline-none focus:border-[#07503F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                  New Password (8+ chars)
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="Enter new strong password"
+                  className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8] focus:bg-white focus:outline-none focus:border-[#07503F]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#2A2521] mb-1">
+                  Confirm New Password
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8] focus:bg-white focus:outline-none focus:border-[#07503F]"
+                />
+              </div>
+            </div>
+
+            {credMessage && (
+              <p
+                className={`text-xs px-3 py-2 rounded-md border ${
+                  credMessage.ok
+                    ? 'text-[#07503F] bg-[#E6EEE5]/70 border-[#07503F]/20'
+                    : 'text-[#B91C1C] bg-[#FEF2F2] border-[#FECACA]'
+                }`}
+              >
+                {credMessage.text}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={credSaving}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#171412] hover:bg-[#07503F] disabled:opacity-60 rounded-md cursor-pointer"
+            >
+              {credSaving ? 'Updating...' : 'Save New Credentials'}
+            </button>
+          </form>
+        )}
+      </div>
+
+      {/* Cloudflare Pages Deployment Reference */}
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-3">
+        <div className="flex items-center gap-2 pb-3 border-b border-[#EFECE6]">
+          <Cloud className="w-4 h-4 text-[#07503F]" />
+          <h3 className="text-sm font-semibold text-[#171412]">
+            Cloudflare Pages Deployment Setup
+          </h3>
+        </div>
+        <ol className="list-decimal list-inside space-y-1.5 text-xs text-[#4C453E] leading-relaxed">
+          <li>
+            Connect your repo in <strong>Cloudflare Pages</strong> with build command{' '}
+            <span className="font-mono text-[#171412]">npm run build</span> and output directory{' '}
+            <span className="font-mono text-[#171412]">dist</span> (Pages automatically deploys{' '}
+            <span className="font-mono text-[#171412]">/functions/api/[[route]].ts</span>).
+          </li>
+          <li>
+            Bind a KV namespace named <span className="font-mono text-[#171412]">CMS_KV</span> and
+            an R2 bucket named <span className="font-mono text-[#171412]">MEDIA_BUCKET</span> in
+            Settings &rarr; Bindings (or update <span className="font-mono text-[#171412]">wrangler.toml</span>).
+          </li>
+          <li>
+            Add encrypted environment secrets:{' '}
+            <span className="font-mono text-[#171412]">ADMIN_ID</span>,{' '}
+            <span className="font-mono text-[#171412]">ADMIN_PASSWORD</span>, and a random 32+ char{' '}
+            <span className="font-mono text-[#171412]">AUTH_SECRET</span>.
+          </li>
+        </ol>
+      </div>
+
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-4">
+        <h3 className="text-sm font-semibold text-[#171412] pb-3 border-b border-[#EFECE6]">
+          Social Links
+        </h3>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {(['instagram', 'facebook', 'youtube', 'tiktok'] as const).map((key) => (
+            <div key={key}>
+              <label className="block text-xs font-medium text-[#2A2521] mb-1 capitalize">
+                {key} URL
+              </label>
+              <input
+                type="url"
+                value={settings.social[key]}
+                onChange={(e) =>
+                  updateSettings({
+                    social: { ...settings.social, [key]: e.target.value },
+                  })
+                }
+                className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-4">
+        <div className="flex items-center gap-2 pb-3 border-b border-[#EFECE6]">
+          <HardDrive className="w-4 h-4 text-[#07503F]" />
+          <h3 className="text-sm font-semibold text-[#171412]">
+            Built-In Media Optimization &amp; Storage
+          </h3>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+          <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Local Cache Files</div>
+            <div className="font-mono text-base font-semibold text-[#171412] mt-1 tabular-nums">
+              {mediaStats.count} {mediaStats.count === 1 ? 'file' : 'files'}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Local Cache Used</div>
+            <div className="font-mono text-base font-semibold text-[#07503F] mt-1 tabular-nums">
+              {formatBytes(mediaStats.totalBytes)}
+            </div>
+          </div>
+          <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Compression Savings</div>
+            <div className="font-mono text-base font-semibold text-[#171412] mt-1 tabular-nums">
+              {mediaStats.totalOriginalBytes > mediaStats.totalBytes
+                ? `${Math.round(
+                    ((mediaStats.totalOriginalBytes - mediaStats.totalBytes) /
+                      mediaStats.totalOriginalBytes) *
+                      100
+                  )}% saved (${formatBytes(mediaStats.totalOriginalBytes - mediaStats.totalBytes)})`
+                : 'Ready on upload'}
+            </div>
+          </div>
+        </div>
+        <p className="text-[11px] text-[#6B635B]">
+          When signed into Admin CMS, compressed WebP photos, videos, logos, cursors, and PDFs
+          upload directly to <span className="font-mono">/api/media</span> (Cloudflare R2 in
+          production) so every visitor on any device sees your updates immediately.
+        </p>
+      </div>
+
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-4">
+        <h3 className="text-sm font-semibold text-[#171412] pb-3 border-b border-[#EFECE6]">
+          CMS Data Backup &amp; Restore
+        </h3>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={handleDownloadBackup}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#171412] hover:bg-[#07503F] rounded-md cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export CMS JSON</span>
+          </button>
+
+          <label className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium text-[#171412] border border-[#DCD6CC] hover:border-[#171412] rounded-md cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            <span>Import CMS JSON</span>
+            <input
+              type="file"
+              accept="application/json"
+              onChange={handleImportBackup}
+              className="hidden"
+            />
+          </label>
+
+          {confirmReset ? (
+            <div className="inline-flex items-center gap-2 ml-auto">
+              <span className="text-xs text-[#B91C1C]">Restore defaults?</span>
+              <button
+                type="button"
+                onClick={async () => {
+                  await clearMediaStore();
+                  resetToDefaults();
+                  setConfirmReset(false);
+                  setMediaStats({ count: 0, totalBytes: 0, totalOriginalBytes: 0 });
+                }}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-[#B91C1C] rounded cursor-pointer"
+              >
+                Confirm Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="px-2.5 py-1.5 text-xs text-[#5C554E] cursor-pointer"
+              >
+                Cancel
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-[#6B635B] hover:text-[#B91C1C] ml-auto cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              <span>Reset Defaults</span>
+            </button>
+          )}
+        </div>
+        {importStatus && <p className="text-xs text-[#1E352B]">{importStatus}</p>}
+      </div>
+    </div>
+  );
+}

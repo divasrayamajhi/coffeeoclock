@@ -1,0 +1,1085 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Calendar,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  FileText,
+  Mail,
+  MapPin,
+  Phone,
+  Play,
+  Users,
+  X,
+} from 'lucide-react';
+import { useCms } from '../../context/CmsContext';
+import { CmsPage, MediaAsset, PageBlock } from '../../types/cms';
+import { formatNpr } from '../../utils/mediaUtils';
+import { MediaRenderer } from '../MediaRenderer';
+import { ParallaxFrame, ScrollReveal } from '../ScrollMotion';
+import { CmsFormEmbed } from './CmsFormEmbed';
+
+interface SubPageViewProps {
+  page: CmsPage;
+  onNavigate: (path: string) => void;
+}
+
+export function SubPageView({ page, onNavigate }: SubPageViewProps) {
+  const { data } = useCms();
+  const { theme } = data.settings;
+  const isDarkTheme = page.layout === 'dark-roastery';
+  const [heroSlideIdx, setHeroSlideIdx] = useState(0);
+
+  useEffect(() => {
+    setHeroSlideIdx(0);
+  }, [page.id]);
+
+  const heroSlides = page.heroSlides || [];
+  const activeHeroSlide = heroSlides[heroSlideIdx] || heroSlides[0];
+  const heroParallaxDisabled =
+    page.heroMediaType === 'video' || page.heroMediaType === 'carousel';
+  const outerRadius = `${theme.cardRadiusPx}px`;
+  const innerRadius = `${Math.max(4, theme.cardRadiusPx - 8)}px`;
+
+  return (
+    <div
+      className="min-h-screen"
+      style={{
+        backgroundColor: isDarkTheme ? theme.darkBandColor : 'transparent',
+        color: isDarkTheme ? '#F6F6F3' : theme.textColor,
+      }}
+    >
+      {/* Unique Agrovas-Framed Page Header per Layout Template */}
+      {page.layout === 'menu-atelier' && (
+        <section className="px-3 sm:px-4 lg:px-5 pt-6 pb-8">
+          <div
+            className="max-w-[1360px] mx-auto border border-black/8 p-6 sm:p-10 lg:p-12"
+            style={{ backgroundColor: theme.surfaceColor, borderRadius: outerRadius }}
+          >
+            <button
+              type="button"
+              onClick={() => onNavigate('/')}
+              className="inline-flex items-center gap-2 text-xs font-medium hover:opacity-80 mb-8 cursor-pointer"
+              style={{ color: theme.mutedTextColor }}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Home</span>
+            </button>
+
+            <ScrollReveal className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-end mb-10">
+              <div className="lg:col-span-7">
+                <p
+                  className="text-xs font-medium tracking-[0.14em] mb-3"
+                  style={{ color: theme.accentColor }}
+                >
+                  {page.eyebrow}
+                </p>
+                <h1
+                  className="font-editorial text-4xl sm:text-5xl lg:text-[4rem] font-medium leading-[1.02]"
+                  style={{ textWrap: 'balance', color: theme.textColor }}
+                >
+                  {page.title}
+                </h1>
+              </div>
+              <div className="lg:col-span-5">
+                <p className="text-base leading-relaxed" style={{ color: theme.mutedTextColor }}>
+                  {page.intro}
+                </p>
+              </div>
+            </ScrollReveal>
+
+            <div style={{ borderRadius: innerRadius }} className="parallax-clip">
+              <ParallaxFrame
+                intensity={22}
+                disabled={heroParallaxDisabled}
+                className="aspect-[21/9] max-h-[480px] w-full bg-black/5"
+              >
+                <PageHeroMedia
+                  page={page}
+                  activeSlide={activeHeroSlide}
+                  slideIdx={heroSlideIdx}
+                  setSlideIdx={setHeroSlideIdx}
+                />
+              </ParallaxFrame>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {page.layout === 'dark-roastery' && (
+        <section className="px-3 sm:px-4 lg:px-5 pt-6 pb-8">
+          <div
+            className="max-w-[1360px] mx-auto relative min-h-[68vh] flex items-end parallax-clip border border-white/10"
+            style={{ backgroundColor: theme.darkBandColor, borderRadius: outerRadius }}
+          >
+            <div className="absolute inset-0">
+              <ParallaxFrame
+                intensity={22}
+                disabled={heroParallaxDisabled}
+                className="w-full h-full"
+              >
+                <PageHeroMedia
+                  page={page}
+                  activeSlide={activeHeroSlide}
+                  slideIdx={heroSlideIdx}
+                  setSlideIdx={setHeroSlideIdx}
+                  backgroundVideo={page.heroMediaType === 'video'}
+                />
+              </ParallaxFrame>
+              <div className="absolute inset-0 bg-gradient-to-t from-[#131509] via-[#131509]/55 to-[#131509]/25 pointer-events-none" />
+            </div>
+            <div className="relative z-10 w-full px-6 sm:px-10 lg:px-14 py-12 lg:py-16">
+              <button
+                type="button"
+                onClick={() => onNavigate('/')}
+                className="inline-flex items-center gap-2 text-xs font-medium text-[#C5D5C4] hover:text-white mb-6 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span>Home</span>
+              </button>
+              <p className="text-xs font-medium tracking-[0.14em] text-[#B7D8C9] mb-3">
+                {page.eyebrow}
+              </p>
+              <h1
+                className="font-editorial text-4xl sm:text-5xl lg:text-[4rem] font-medium leading-[1.02] text-white max-w-3xl"
+                style={{ textWrap: 'balance' }}
+              >
+                {page.title}
+              </h1>
+              <p className="mt-5 text-base lg:text-lg text-[#D7DBD4] max-w-xl leading-relaxed">
+                {page.intro}
+              </p>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {page.layout === 'academy-studio' && (
+        <section className="px-3 sm:px-4 lg:px-5 pt-6 pb-8">
+          <div
+            className="max-w-[1360px] mx-auto border border-black/8 p-6 sm:p-10 lg:p-12"
+            style={{ backgroundColor: theme.surfaceTintColor, borderRadius: outerRadius }}
+          >
+            <button
+              type="button"
+              onClick={() => onNavigate('/')}
+              className="inline-flex items-center gap-2 text-xs font-medium hover:opacity-80 mb-8 cursor-pointer"
+              style={{ color: theme.accentColor }}
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Home</span>
+            </button>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+              <ScrollReveal className="lg:col-span-5">
+                <p
+                  className="text-xs font-medium tracking-[0.14em] mb-3"
+                  style={{ color: theme.accentColor }}
+                >
+                  {page.eyebrow}
+                </p>
+                <h1
+                  className="font-editorial text-4xl sm:text-5xl lg:text-[3.5rem] font-medium leading-[1.03]"
+                  style={{ textWrap: 'balance', color: theme.textColor }}
+                >
+                  {page.title}
+                </h1>
+                <p className="mt-5 text-base leading-relaxed" style={{ color: theme.mutedTextColor }}>
+                  {page.intro}
+                </p>
+              </ScrollReveal>
+              <div className="lg:col-span-7">
+                <div style={{ borderRadius: innerRadius }} className="parallax-clip">
+                  <ParallaxFrame
+                    intensity={20}
+                    disabled={heroParallaxDisabled}
+                    className="aspect-[16/10] bg-black/10"
+                  >
+                    <PageHeroMedia
+                      page={page}
+                      activeSlide={activeHeroSlide}
+                      slideIdx={heroSlideIdx}
+                      setSlideIdx={setHeroSlideIdx}
+                    />
+                  </ParallaxFrame>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {page.layout === 'editorial-magazine' && (
+        <section className="px-3 sm:px-4 lg:px-5 pt-6 pb-8">
+          <div
+            className="max-w-[1360px] mx-auto border border-black/8 p-6 sm:p-10 lg:p-14"
+            style={{ backgroundColor: theme.surfaceColor, borderRadius: outerRadius }}
+          >
+            <div className="max-w-3xl mx-auto text-center">
+              <p
+                className="text-xs font-medium tracking-[0.14em] mb-3"
+                style={{ color: theme.accentColor }}
+              >
+                {page.eyebrow}
+              </p>
+              <h1
+                className="font-editorial text-4xl sm:text-5xl lg:text-[4rem] font-medium leading-[1.03]"
+                style={{ textWrap: 'balance', color: theme.textColor }}
+              >
+                {page.title}
+              </h1>
+              <p
+                className="mt-5 text-base lg:text-lg leading-relaxed"
+                style={{ color: theme.mutedTextColor }}
+              >
+                {page.intro}
+              </p>
+            </div>
+            <div style={{ borderRadius: innerRadius }} className="parallax-clip mt-10">
+              <ParallaxFrame
+                intensity={22}
+                disabled={heroParallaxDisabled}
+                className="aspect-[16/9] max-h-[500px] w-full bg-black/5"
+              >
+                <PageHeroMedia
+                  page={page}
+                  activeSlide={activeHeroSlide}
+                  slideIdx={heroSlideIdx}
+                  setSlideIdx={setHeroSlideIdx}
+                />
+              </ParallaxFrame>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {page.layout === 'contact-minimal' && (
+        <section className="px-3 sm:px-4 lg:px-5 pt-6 pb-8">
+          <div
+            className="max-w-[1360px] mx-auto text-[#F6F6F3] p-6 sm:p-10 lg:p-14"
+            style={{ backgroundColor: theme.accentColor, borderRadius: outerRadius }}
+          >
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
+              <ScrollReveal className="lg:col-span-6">
+                <p className="text-xs font-medium tracking-[0.14em] text-white/75 mb-3">
+                  {page.eyebrow}
+                </p>
+                <h1
+                  className="font-editorial text-4xl sm:text-5xl lg:text-[3.75rem] font-medium leading-[1.03] text-white"
+                  style={{ textWrap: 'balance' }}
+                >
+                  {page.title}
+                </h1>
+                <p className="mt-5 text-base text-white/85 max-w-lg leading-relaxed">
+                  {page.intro}
+                </p>
+              </ScrollReveal>
+
+              <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
+                <div
+                  className="bg-white/8 border border-white/12 p-5"
+                  style={{ borderRadius: innerRadius }}
+                >
+                  <div className="flex items-center gap-2 text-xs text-white/75 mb-2">
+                    <MapPin className="w-3.5 h-3.5" />
+                    <span>Location</span>
+                  </div>
+                  <p className="text-white">{data.settings.address}</p>
+                </div>
+                <div
+                  className="bg-white/8 border border-white/12 p-5"
+                  style={{ borderRadius: innerRadius }}
+                >
+                  <div className="flex items-center gap-2 text-xs text-white/75 mb-2">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Hours</span>
+                  </div>
+                  <p className="text-white">{data.settings.openingHours}</p>
+                </div>
+                <div
+                  className="bg-white/8 border border-white/12 p-5"
+                  style={{ borderRadius: innerRadius }}
+                >
+                  <div className="flex items-center gap-2 text-xs text-white/75 mb-2">
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Telephone</span>
+                  </div>
+                  <p className="font-mono text-xs tabular-nums text-white">
+                    {data.settings.phones.join(' · ')}
+                  </p>
+                </div>
+                <div
+                  className="bg-white/8 border border-white/12 p-5"
+                  style={{ borderRadius: innerRadius }}
+                >
+                  <div className="flex items-center gap-2 text-xs text-white/75 mb-2">
+                    <Mail className="w-3.5 h-3.5" />
+                    <span>Email</span>
+                  </div>
+                  <a
+                    href={`mailto:${data.settings.primaryEmail}`}
+                    className="text-white hover:underline break-all"
+                  >
+                    {data.settings.primaryEmail}
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Modular CMS Page Blocks inside Agrovas Architectural Grid */}
+      <div className="px-3 sm:px-4 lg:px-5 pb-16 space-y-6 lg:space-y-8">
+        {page.blocks.map((block, index) => (
+          <PageBlockRenderer
+            key={block.id}
+            block={block}
+            index={index}
+            isDark={isDarkTheme}
+            onNavigate={onNavigate}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PageHeroMedia({
+  page,
+  activeSlide,
+  slideIdx,
+  setSlideIdx,
+  backgroundVideo = false,
+}: {
+  page: CmsPage;
+  activeSlide?: {
+    id: string;
+    title: string;
+    mediaType: 'image' | 'video';
+    mediaUrl: string;
+    posterUrl?: string;
+  };
+  slideIdx: number;
+  setSlideIdx: React.Dispatch<React.SetStateAction<number>>;
+  backgroundVideo?: boolean;
+}) {
+  if (
+    page.heroMediaType === 'carousel' &&
+    activeSlide &&
+    page.heroSlides &&
+    page.heroSlides.length > 0
+  ) {
+    return (
+      <div className="relative w-full h-full">
+        <MediaRenderer
+          key={activeSlide.id}
+          src={activeSlide.mediaUrl}
+          alt={activeSlide.title}
+          mediaType={activeSlide.mediaType}
+          posterUrl={activeSlide.posterUrl}
+          controls={activeSlide.mediaType === 'video'}
+          className="w-full h-full object-cover"
+        />
+        {page.heroSlides.length > 1 && (
+          <div className="absolute bottom-4 right-4 flex items-center gap-2 z-20">
+            <button
+              type="button"
+              onClick={() =>
+                setSlideIdx((p) => (p - 1 + page.heroSlides!.length) % page.heroSlides!.length)
+              }
+              aria-label="Previous slide"
+              className="p-2.5 rounded-full bg-[#131509]/75 text-white hover:bg-[#131509] cursor-pointer"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setSlideIdx((p) => (p + 1) % page.heroSlides!.length)}
+              aria-label="Next slide"
+              className="p-2.5 rounded-full bg-[#131509]/75 text-white hover:bg-[#131509] cursor-pointer"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <MediaRenderer
+      src={page.heroMediaUrl}
+      alt={page.title}
+      mediaType={page.heroMediaType === 'video' ? 'video' : 'image'}
+      posterUrl={page.heroPosterUrl}
+      backgroundVideo={backgroundVideo}
+      controls={page.heroMediaType === 'video' && !backgroundVideo}
+      className="w-full h-full object-cover"
+      fallbackTitle={page.title}
+    />
+  );
+}
+
+function PageBlockRenderer({
+  block,
+  index,
+  isDark,
+  onNavigate,
+}: {
+  block: PageBlock;
+  index: number;
+  isDark: boolean;
+  onNavigate: (path: string) => void;
+}) {
+  const { data } = useCms();
+  const { theme } = data.settings;
+  const outerRadius = `${theme.cardRadiusPx}px`;
+  const innerRadius = `${Math.max(4, theme.cardRadiusPx - 8)}px`;
+
+  const panelStyle: React.CSSProperties = isDark
+    ? {
+        backgroundColor: 'rgba(255,255,255,0.04)',
+        borderRadius: outerRadius,
+      }
+    : {
+        backgroundColor: index % 2 === 1 ? theme.surfaceTintColor : theme.surfaceColor,
+        color: theme.textColor,
+        borderRadius: outerRadius,
+      };
+
+  const panelCls = isDark
+    ? 'max-w-[1360px] mx-auto border border-white/10 p-6 sm:p-10 lg:p-12'
+    : 'max-w-[1360px] mx-auto border border-black/8 p-6 sm:p-10 lg:p-12';
+
+  const mutedColor = isDark ? 'rgba(255,255,255,0.7)' : theme.mutedTextColor;
+  const accentColor = isDark ? '#B7D8C9' : theme.accentColor;
+
+  if (block.type === 'events-grid') {
+    const publishedEvents = [...data.events]
+      .filter((ev) => ev.published)
+      .sort((a, b) => a.order - b.order);
+
+    return (
+      <section className={panelCls} style={panelStyle}>
+        <ScrollReveal>
+          <div className="max-w-2xl mb-10">
+            {block.eyebrow && (
+              <p
+                className="text-xs font-medium tracking-[0.14em] mb-3"
+                style={{ color: accentColor }}
+              >
+                {block.eyebrow}
+              </p>
+            )}
+            <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
+              {block.heading}
+            </h2>
+            {block.body && (
+              <p className="mt-4 text-sm lg:text-base leading-relaxed" style={{ color: mutedColor }}>
+                {block.body}
+              </p>
+            )}
+          </div>
+
+          {publishedEvents.length === 0 ? (
+            <p className="text-sm" style={{ color: mutedColor }}>
+              No upcoming events published yet. Add workshops inside the Admin CMS.
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
+              {publishedEvents.map((ev) => {
+                const pdfCount = ev.sections.reduce(
+                  (acc, s) => acc + (s.pdfDocuments?.length || 0),
+                  0
+                );
+                const photoCount = ev.sections.reduce(
+                  (acc, s) => acc + (s.galleryItems?.length || 0),
+                  0
+                );
+                return (
+                  <article
+                    key={ev.id}
+                    className="group border border-black/10 p-5 sm:p-6 flex flex-col justify-between transition-shadow hover:shadow-[0_18px_42px_-24px_rgba(19,21,9,0.28)]"
+                    style={{
+                      backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : theme.backgroundColor,
+                      borderRadius: innerRadius,
+                    }}
+                  >
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(`/events-workshops/${ev.slug}`)}
+                        style={{ borderRadius: `${Math.max(4, theme.cardRadiusPx - 12)}px` }}
+                        className="block w-full parallax-clip mb-5 cursor-pointer text-left"
+                      >
+                        <ParallaxFrame intensity={20} className="aspect-[16/10] bg-black/10">
+                          <MediaRenderer
+                            src={ev.coverImageUrl}
+                            alt={ev.title}
+                            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                            fallbackTitle={ev.title}
+                          />
+                        </ParallaxFrame>
+                      </button>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs mb-2">
+                        <span className="font-medium" style={{ color: accentColor }}>
+                          {ev.categoryLabel}
+                        </span>
+                        <span className="font-mono font-semibold tabular-nums">
+                          {ev.priceNpr > 0 ? formatNpr(ev.priceNpr) : 'Free Entry'}
+                        </span>
+                      </div>
+
+                      <h3 className="font-editorial text-2xl font-medium leading-snug">
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(`/events-workshops/${ev.slug}`)}
+                          className="text-left hover:opacity-80 cursor-pointer"
+                        >
+                          {ev.title}
+                        </button>
+                      </h3>
+
+                      <p
+                        className="mt-2.5 text-sm leading-relaxed line-clamp-3"
+                        style={{ color: mutedColor }}
+                      >
+                        {ev.summary}
+                      </p>
+
+                      <div
+                        className="mt-4 pt-4 border-t border-black/8 space-y-1.5 text-xs"
+                        style={{ color: mutedColor }}
+                      >
+                        <div className="flex items-center gap-2">
+                          <Calendar className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+                          <span>{ev.dateLabel}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <MapPin className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+                          <span>{ev.locationLabel}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <Users className="w-3.5 h-3.5 shrink-0" style={{ color: accentColor }} />
+                          <span>{ev.seatsLabel}</span>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-6 pt-4 border-t border-black/8 flex flex-wrap items-center justify-between gap-3">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] opacity-70">
+                        {pdfCount > 0 && (
+                          <>
+                            <FileText className="w-3.5 h-3.5" />
+                            <span>
+                              {pdfCount} PDF{pdfCount > 1 ? 's' : ''}
+                            </span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
+                        <span>{photoCount} Gallery Photos</span>
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => onNavigate(`/events-workshops/${ev.slug}`)}
+                        className="group/btn inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-full text-white hover:opacity-90 transition-opacity cursor-pointer"
+                        style={{ backgroundColor: theme.accentColor }}
+                      >
+                        <span>View Event Page</span>
+                        <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover/btn:translate-x-1" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </ScrollReveal>
+      </section>
+    );
+  }
+
+  if (block.type === 'text-media') {
+    const isFull = block.alignment === 'full';
+    const isLeft = block.alignment === 'left';
+
+    return (
+      <section className={panelCls} style={panelStyle}>
+        <ScrollReveal>
+          {isFull ? (
+            <div className="space-y-8">
+              <div className="max-w-2xl">
+                {block.eyebrow && (
+                  <p
+                    className="text-xs font-medium tracking-[0.14em] mb-3"
+                    style={{ color: accentColor }}
+                  >
+                    {block.eyebrow}
+                  </p>
+                )}
+                <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
+                  {block.heading}
+                </h2>
+                {block.body && (
+                  <p
+                    className="mt-4 text-sm lg:text-base leading-[1.8]"
+                    style={{ color: mutedColor }}
+                  >
+                    {block.body}
+                  </p>
+                )}
+              </div>
+              {block.mediaUrl && (
+                <div style={{ borderRadius: innerRadius }} className="parallax-clip">
+                  <ParallaxFrame
+                    intensity={22}
+                    disabled={block.mediaType === 'video'}
+                    className="aspect-[16/9] max-h-[500px] w-full bg-black/10"
+                  >
+                    <MediaRenderer
+                      src={block.mediaUrl}
+                      alt={block.heading}
+                      mediaType={block.mediaType || 'image'}
+                      posterUrl={block.posterUrl}
+                      className="w-full h-full object-cover"
+                    />
+                  </ParallaxFrame>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+              <div className={`lg:col-span-5 ${isLeft ? 'lg:order-2' : 'lg:order-1'}`}>
+                {block.eyebrow && (
+                  <p
+                    className="text-xs font-medium tracking-[0.14em] mb-3"
+                    style={{ color: accentColor }}
+                  >
+                    {block.eyebrow}
+                  </p>
+                )}
+                <h2
+                  className="font-editorial text-3xl lg:text-[2.75rem] font-medium leading-[1.08]"
+                  style={{ textWrap: 'balance' }}
+                >
+                  {block.heading}
+                </h2>
+                {block.body && (
+                  <p
+                    className="mt-5 text-sm lg:text-base leading-[1.8]"
+                    style={{ color: mutedColor }}
+                  >
+                    {block.body}
+                  </p>
+                )}
+              </div>
+              <div className={`lg:col-span-7 ${isLeft ? 'lg:order-1' : 'lg:order-2'}`}>
+                <div style={{ borderRadius: innerRadius }} className="parallax-clip">
+                  <ParallaxFrame
+                    intensity={20}
+                    disabled={block.mediaType === 'video'}
+                    className="aspect-[4/3] bg-black/10"
+                  >
+                    <MediaRenderer
+                      src={block.mediaUrl || ''}
+                      alt={block.heading}
+                      mediaType={block.mediaType || 'image'}
+                      posterUrl={block.posterUrl}
+                      className="w-full h-full object-cover"
+                    />
+                  </ParallaxFrame>
+                </div>
+              </div>
+            </div>
+          )}
+        </ScrollReveal>
+      </section>
+    );
+  }
+
+  if (block.type === 'editorial-prose') {
+    return (
+      <section className={panelCls} style={panelStyle}>
+        <ScrollReveal className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-14">
+          <div className="lg:col-span-5">
+            {block.eyebrow && (
+              <p
+                className="text-xs font-medium tracking-[0.14em] mb-3"
+                style={{ color: accentColor }}
+              >
+                {block.eyebrow}
+              </p>
+            )}
+            <h2 className="font-editorial text-3xl lg:text-[2.85rem] font-medium leading-[1.06]">
+              {block.heading}
+            </h2>
+          </div>
+          <div className="lg:col-span-7 space-y-6">
+            {block.body && (
+              <p className="text-base leading-[1.85]" style={{ color: mutedColor }}>
+                {block.body}
+              </p>
+            )}
+            {block.quote && (
+              <blockquote
+                className={`font-editorial text-xl lg:text-2xl font-medium leading-snug pt-6 border-t ${
+                  isDark ? 'border-white/12' : 'border-black/12'
+                }`}
+              >
+                “{block.quote}”
+              </blockquote>
+            )}
+          </div>
+        </ScrollReveal>
+      </section>
+    );
+  }
+
+  if (block.type === 'menu-pricing') {
+    const items = data.catalog
+      .filter((item) => item.available)
+      .filter((item) =>
+        !block.catalogCategory || block.catalogCategory === 'all'
+          ? true
+          : item.category === block.catalogCategory
+      )
+      .sort((a, b) => a.order - b.order);
+
+    return (
+      <section className={panelCls} style={panelStyle}>
+        <ScrollReveal>
+          <div className="max-w-2xl mb-10">
+            {block.eyebrow && (
+              <p
+                className="text-xs font-medium tracking-[0.14em] mb-3"
+                style={{ color: accentColor }}
+              >
+                {block.eyebrow}
+              </p>
+            )}
+            <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
+              {block.heading}
+            </h2>
+            {block.body && (
+              <p className="mt-4 text-sm lg:text-base leading-relaxed" style={{ color: mutedColor }}>
+                {block.body}
+              </p>
+            )}
+          </div>
+
+          {items.length === 0 ? (
+            <p className="text-sm" style={{ color: mutedColor }}>
+              No items listed in this category yet.
+            </p>
+          ) : (
+            <div
+              className={`divide-y ${
+                isDark
+                  ? 'divide-white/12 border-t border-b border-white/12'
+                  : 'divide-black/10 border-t border-b border-black/10'
+              }`}
+            >
+              {items.map((item) => (
+                <div
+                  key={item.id}
+                  className="py-6 grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-8 items-baseline"
+                >
+                  <div className="md:col-span-4">
+                    <div className="text-xs mb-1" style={{ color: mutedColor }}>
+                      {item.subcategory}
+                      {item.availabilityLabel ? ` · ${item.availabilityLabel}` : ''}
+                    </div>
+                    <h3 className="font-editorial text-xl lg:text-2xl font-medium leading-snug">
+                      {item.name}
+                    </h3>
+                  </div>
+
+                  <div className="md:col-span-5">
+                    <p className="text-sm leading-relaxed" style={{ color: mutedColor }}>
+                      {item.description}
+                    </p>
+                    {item.notes && (
+                      <p className="text-xs mt-2 font-medium" style={{ color: accentColor }}>
+                        {item.notes}
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="md:col-span-3 md:text-right">
+                    <div className="font-mono text-base font-medium tabular-nums">
+                      {formatNpr(item.priceNpr)}
+                    </div>
+                    <div className="text-xs mt-0.5" style={{ color: mutedColor }}>
+                      {item.unitLabel}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </ScrollReveal>
+      </section>
+    );
+  }
+
+  if (block.type === 'carousel') {
+    return (
+      <SubPageCarouselBlock
+        block={block}
+        panelCls={panelCls}
+        panelStyle={panelStyle}
+        innerRadius={innerRadius}
+        isDark={isDark}
+      />
+    );
+  }
+
+  if (block.type === 'media-gallery') {
+    return (
+      <SubPageGalleryBlock
+        block={block}
+        panelCls={panelCls}
+        panelStyle={panelStyle}
+        innerRadius={innerRadius}
+        isDark={isDark}
+      />
+    );
+  }
+
+  if (block.type === 'form-embed') {
+    return (
+      <CmsFormEmbed
+        formId={block.formId}
+        eyebrow={block.eyebrow}
+        heading={block.heading}
+        isDark={isDark}
+        panelClassName={panelCls}
+        panelStyle={panelStyle}
+      />
+    );
+  }
+
+  return null;
+}
+
+function SubPageCarouselBlock({
+  block,
+  panelCls,
+  panelStyle,
+  innerRadius,
+  isDark,
+}: {
+  block: PageBlock;
+  panelCls: string;
+  panelStyle: React.CSSProperties;
+  innerRadius: string;
+  isDark: boolean;
+}) {
+  const { data } = useCms();
+  const { theme } = data.settings;
+  const slides = block.slides || [];
+  const [idx, setIdx] = useState(0);
+  if (slides.length === 0) return null;
+  const active = slides[idx] || slides[0];
+
+  return (
+    <section className={panelCls} style={panelStyle}>
+      <ScrollReveal>
+        <div className="flex flex-wrap items-end justify-between gap-6 mb-8">
+          <div>
+            {block.eyebrow && (
+              <p
+                className="text-xs font-medium tracking-[0.14em] mb-2"
+                style={{ color: isDark ? '#B7D8C9' : theme.accentColor }}
+              >
+                {block.eyebrow}
+              </p>
+            )}
+            <h2 className="font-editorial text-3xl lg:text-4xl font-medium">{block.heading}</h2>
+          </div>
+
+          {slides.length > 1 && (
+            <div className="flex items-center gap-2.5">
+              <span className="font-mono text-xs tabular-nums opacity-70 mr-1">
+                {String(idx + 1).padStart(2, '0')} / {String(slides.length).padStart(2, '0')}
+              </span>
+              <button
+                type="button"
+                onClick={() => setIdx((p) => (p - 1 + slides.length) % slides.length)}
+                aria-label="Previous slide"
+                className={`p-2.5 rounded-full border cursor-pointer transition-colors ${
+                  isDark
+                    ? 'border-white/25 hover:border-white hover:bg-white/10'
+                    : 'border-black/20 hover:border-black/60'
+                }`}
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setIdx((p) => (p + 1) % slides.length)}
+                aria-label="Next slide"
+                className={`p-2.5 rounded-full border cursor-pointer transition-colors ${
+                  isDark
+                    ? 'border-white/25 hover:border-white hover:bg-white/10'
+                    : 'border-black/20 hover:border-black/60'
+                }`}
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div style={{ borderRadius: innerRadius }} className="parallax-clip">
+          <ParallaxFrame
+            intensity={20}
+            disabled={active.mediaType === 'video'}
+            className="aspect-[16/9] max-h-[500px] w-full bg-black/10"
+          >
+            <MediaRenderer
+              key={active.id}
+              src={active.mediaUrl}
+              alt={active.title}
+              mediaType={active.mediaType}
+              posterUrl={active.posterUrl}
+              controls={active.mediaType === 'video'}
+              className="w-full h-full object-cover"
+            />
+          </ParallaxFrame>
+        </div>
+        <div className="mt-5 flex flex-col sm:flex-row sm:items-baseline justify-between gap-2">
+          <h3 className="font-editorial text-xl lg:text-2xl font-medium">{active.title}</h3>
+          <p
+            className="text-sm"
+            style={{ color: isDark ? 'rgba(255,255,255,0.7)' : theme.mutedTextColor }}
+          >
+            {active.subtitle}
+          </p>
+        </div>
+      </ScrollReveal>
+    </section>
+  );
+}
+
+function SubPageGalleryBlock({
+  block,
+  panelCls,
+  panelStyle,
+  innerRadius,
+  isDark,
+}: {
+  block: PageBlock;
+  panelCls: string;
+  panelStyle: React.CSSProperties;
+  innerRadius: string;
+  isDark: boolean;
+}) {
+  const { data } = useCms();
+  const { theme } = data.settings;
+  const [lightbox, setLightbox] = useState<MediaAsset | null>(null);
+
+  const items = useMemo(() => {
+    return data.media.filter((m) =>
+      !block.galleryTopic || block.galleryTopic === 'all' ? true : m.category === block.galleryTopic
+    );
+  }, [data.media, block.galleryTopic]);
+
+  if (items.length === 0) return null;
+
+  return (
+    <section className={panelCls} style={panelStyle}>
+      <ScrollReveal>
+        <div className="mb-8">
+          {block.eyebrow && (
+            <p
+              className="text-xs font-medium tracking-[0.14em] mb-2"
+              style={{ color: isDark ? '#B7D8C9' : theme.accentColor }}
+            >
+              {block.eyebrow}
+            </p>
+          )}
+          <h2 className="font-editorial text-3xl lg:text-4xl font-medium">{block.heading}</h2>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+          {items.map((asset) => (
+            <div key={asset.id} className="group">
+              <button
+                type="button"
+                onClick={() => setLightbox(asset)}
+                style={{ borderRadius: innerRadius }}
+                className="relative w-full aspect-[4/3] overflow-hidden bg-black/10 cursor-pointer text-left block"
+              >
+                <MediaRenderer
+                  src={asset.type === 'video' ? asset.posterUrl || '' : asset.url}
+                  alt={asset.title}
+                  mediaType="image"
+                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                  fallbackTitle={asset.title}
+                />
+                {asset.type === 'video' && (
+                  <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                    <span className="w-12 h-12 rounded-full bg-[#F6F6F3] text-[#131509] flex items-center justify-center">
+                      <Play className="w-5 h-5 ml-0.5" />
+                    </span>
+                  </div>
+                )}
+              </button>
+              <div className="mt-3">
+                <h3 className="text-sm font-medium">{asset.title}</h3>
+                <p
+                  className="text-xs mt-0.5"
+                  style={{ color: isDark ? 'rgba(255,255,255,0.68)' : theme.mutedTextColor }}
+                >
+                  {asset.caption}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </ScrollReveal>
+
+      {lightbox && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-50 bg-[#131509]/92 backdrop-blur-sm flex items-center justify-center p-4 sm:p-10"
+          onClick={() => setLightbox(null)}
+        >
+          <div
+            className="w-full max-w-4xl rounded-[20px] overflow-hidden bg-[#131509] border border-white/15"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-6 py-3.5 border-b border-white/10 text-xs text-[#D7DBD4]">
+              <span>{lightbox.title}</span>
+              <button
+                type="button"
+                onClick={() => setLightbox(null)}
+                aria-label="Close"
+                className="p-1 text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="aspect-video bg-black">
+              <MediaRenderer
+                src={lightbox.url}
+                alt={lightbox.title}
+                mediaType={lightbox.type === 'video' ? 'video' : 'image'}
+                posterUrl={lightbox.posterUrl}
+                autoPlay={lightbox.type === 'video'}
+                controls={true}
+                className="w-full h-full object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

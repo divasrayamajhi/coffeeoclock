@@ -1,0 +1,109 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #F6F6F3;
+  --color-sage: #E6EEE5;
+  --color-ink: #131509;
+  --color-ink-muted: #4F4F4F;
+  --color-obsidian: #131509;
+  --color-forest: #07503F;
+  --color-roast: #8C5327;
+}
+
+:root {
+  --cms-bg: #F6F6F3;
+  --cms-surface: #FFFFFF;
+  --cms-surface-tint: #E6EEE5;
+  --cms-text: #131509;
+  --cms-text-muted: #4F4F4F;
+  --cms-accent: #07503F;
+  --cms-dark-band: #131509;
+  --cms-radius: 24px;
+  --cms-inner-radius: 16px;
+  --cms-font-display: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --cms-font-body: "DM Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --cms-font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    font-family: var(--cms-font-body);
+    color: var(--cms-text);
+    background-color: var(--cms-bg);
+    overflow-x: clip;
+    scroll-padding-top: 96px;
+  }
+
+  body {
+    overflow-x: clip;
+  }
+
+  h1, h2, .font-editorial {
+    font-family: var(--cms-font-display);
+    letter-spacing: -0.025em;
+  }
+
+  .font-mono {
+    font-family: var(--cms-font-mono);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Preserves border-radius clipping during GPU transform animations in Safari & Chrome */
+  .parallax-clip {
+    overflow: hidden;
+    isolation: isolate;
+    transform: translateZ(0);
+    -webkit-mask-image: -webkit-radial-gradient(white, black);
+  }
+
+  .cms-bg-dots {
+    background-image: radial-gradient(color-mix(in srgb, var(--cms-text) 11%, transparent) 1px, transparent 1px);
+    background-size: 22px 22px;
+  }
+
+  .cms-bg-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--cms-text) 6%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--cms-text) 6%, transparent) 1px, transparent 1px);
+    background-size: 36px 36px;
+  }
+
+  .cms-bg-paper {
+    background-image:
+      radial-gradient(color-mix(in srgb, var(--cms-accent) 7%, transparent) 1px, transparent 0),
+      radial-gradient(color-mix(in srgb, var(--cms-text) 5%, transparent) 1px, transparent 0);
+    background-size: 30px 30px;
+    background-position: 0 0, 15px 15px;
+  }
+
+  @media (pointer: fine) {
+    body.has-custom-cursor,
+    body.has-custom-cursor a,
+    body.has-custom-cursor button,
+    body.has-custom-cursor [role="button"],
+    body.has-custom-cursor select,
+    body.has-custom-cursor label {
+      cursor: none !important;
+    }
+
+    body.has-custom-cursor input,
+    body.has-custom-cursor textarea {
+      cursor: text !important;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}

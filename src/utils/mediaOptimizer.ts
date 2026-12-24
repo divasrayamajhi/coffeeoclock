@@ -1,0 +1,436 @@
+import { isIdbUrl, saveBlobToMediaStore } from './mediaStore';
+
+export type ImageOptimizationPreset = 'hero' | 'card' | 'logo' | 'cursor' | 'background';
+
+export interface MediaOptimizationResult {
+  url: string;
+  originalBytes: number;
+  optimizedBytes: number;
+  savedPercent: number;
+  format: string;
+  width?: number;
+  height?: number;
+  posterUrl?: string;
+  persisted: boolean;
+  sizeLabel: string;
+  summary: string;
+}
+
+const PRESET_CONFIG: Record<
+  ImageOptimizationPreset,
+  { maxDim: number; targetBytes: number; preserveTransparency: boolean }
+> = {
+  hero: { maxDim: 1920, targetBytes: 420 * 1024, preserveTransparency: false },
+  card: { maxDim: 1400, targetBytes: 240 * 1024, preserveTransparency: false },
+  background: { maxDim: 1600, targetBytes: 300 * 1024, preserveTransparency: false },
+  logo: { maxDim: 640, targetBytes: 180 * 1024, preserveTransparency: true },
+  cursor: { maxDim: 128, targetBytes: 60 * 1024, preserveTransparency: true },
+};
+
+export function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(2)} MB`;
+}
+
+function calcSavedPercent(original: number, optimized: number): number {
+  if (original <= 0 || optimized >= original) return 0;
+  return Math.max(0, Math.min(99, Math.round(((original - optimized) / original) * 100)));
+}
+
+function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    try {
+      canvas.toBlob((blob) => resolve(blob), mime, quality);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+function loadImageFromFile(file: File): Promise<{ img: HTMLImageElement; cleanup: () => void }> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve({ img, cleanup: () => URL.revokeObjectURL(objectUrl) });
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('Could not decode image file'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+/**
+ * Built-in adaptive image optimizer:
+ * - Resizes oversized photos to preset-appropriate dimensions
+ * - Converts to WebP (with JPEG/PNG fallback) stepping quality until hitting byte budget
+ * - Preserves transparency for logos & custom cursors (and keeps SVGs crisp)
+ * - Stores binary blob in IndexedDB (`idb://...`) so localStorage stays lightweight
+ */
+export async function optimizeImageFile(
+  file: File,
+  preset: ImageOptimizationPreset = 'card'
+): Promise<MediaOptimizationResult> {
+  const originalBytes = file.size;
+  const config = PRESET_CONFIG[preset];
+
+  // Keep SVG vector crisp; trim redundant whitespace if possible
+  if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
+    const text = await file.text();
+    const cleaned = text.replace(/>\s+</g, '><').replace(/\s{2,}/g, ' ').trim();
+    const svgBlob = new Blob([cleaned], { type: 'image/svg+xml' });
+    const saved = await saveBlobToMediaStore(svgBlob, {
+      fileName: file.name,
+      originalBytes,
+    });
+    const savedPct = calcSavedPercent(originalBytes, saved.sizeBytes);
+    return {
+      url: saved.url,
+      originalBytes,
+      optimizedBytes: saved.sizeBytes,
+      savedPercent: savedPct,
+      format: 'SVG',
+      persisted: isIdbUrl(saved.url),
+      sizeLabel: formatBytes(saved.sizeBytes),
+      summary:
+        savedPct > 0
+          ? `Optimized SVG: ${formatBytes(originalBytes)} → ${formatBytes(saved.sizeBytes)} (${savedPct}% smaller)`
+          : `Saved SVG (${formatBytes(saved.sizeBytes)})`,
+    };
+  }
+
+  const { img, cleanup } = await loadImageFromFile(file);
+  try {
+    const naturalW = img.naturalWidth || img.width || 1;
+    const naturalH = img.naturalHeight || img.height || 1;
+    const scale = Math.min(1, config.maxDim / Math.max(naturalW, naturalH));
+    const width = Math.max(1, Math.round(naturalW * scale));
+    const height = Math.max(1, Math.round(naturalH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas 2D unavailable');
+    }
+
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const hasAlphaCandidate =
+      config.preserveTransparency &&
+      (file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/gif');
+
+    // Try WebP first (supports both lossy photo compression AND alpha transparency!)
+    const qualities = preset === 'logo' || preset === 'cursor' ? [0.92, 0.84, 0.76] : [0.86, 0.78, 0.7, 0.62];
+    let bestBlob: Blob | null = null;
+    let formatLabel = 'WebP';
+
+    for (const q of qualities) {
+      const candidate = await canvasToBlob(canvas, 'image/webp', q);
+      if (candidate && candidate.type === 'image/webp') {
+        bestBlob = candidate;
+        formatLabel = 'WebP';
+        if (candidate.size <= config.targetBytes) break;
+      } else {
+        break;
+      }
+    }
+
+    // Fallback if browser doesn't encode WebP
+    if (!bestBlob) {
+      if (hasAlphaCandidate) {
+        bestBlob = await canvasToBlob(canvas, 'image/png', 0.92);
+        formatLabel = 'PNG';
+      } else {
+        for (const q of qualities) {
+          const candidate = await canvasToBlob(canvas, 'image/jpeg', q);
+          if (candidate) {
+            bestBlob = candidate;
+            formatLabel = 'JPEG';
+            if (candidate.size <= config.targetBytes) break;
+          }
+        }
+      }
+    }
+
+    // If re-encoding was somehow larger than an already-small original that needed no resize, keep original
+    const finalBlob: Blob =
+      !bestBlob || (scale === 1 && bestBlob.size >= originalBytes) ? file : bestBlob;
+    if (finalBlob === file) {
+      formatLabel = (file.type.split('/')[1] || 'IMG').toUpperCase();
+    }
+
+    const saved = await saveBlobToMediaStore(finalBlob, {
+      fileName: file.name,
+      originalBytes,
+    });
+    const savedPct = calcSavedPercent(originalBytes, saved.sizeBytes);
+
+    return {
+      url: saved.url,
+      originalBytes,
+      optimizedBytes: saved.sizeBytes,
+      savedPercent: savedPct,
+      format: formatLabel,
+      width,
+      height,
+      persisted: isIdbUrl(saved.url),
+      sizeLabel: formatBytes(saved.sizeBytes),
+      summary:
+        savedPct > 0
+          ? `Compressed ${formatBytes(originalBytes)} → ${formatBytes(saved.sizeBytes)} (${savedPct}% smaller · ${formatLabel} ${width}×${height})`
+          : `Optimized ${formatBytes(saved.sizeBytes)} (${formatLabel} ${width}×${height})`,
+    };
+  } finally {
+    cleanup();
+  }
+}
+
+/**
+ * Extracts a crisp WebP poster frame from a local video File and stores it in IndexedDB.
+ */
+async function extractVideoPoster(file: File): Promise<string | undefined> {
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = 'metadata';
+    video.src = objectUrl;
+
+    await new Promise<void>((resolve, reject) => {
+      const timeout = window.setTimeout(() => reject(new Error('Poster timeout')), 6000);
+      video.onloadeddata = () => {
+        window.clearTimeout(timeout);
+        resolve();
+      };
+      video.onerror = () => {
+        window.clearTimeout(timeout);
+        reject(new Error('Video load failed'));
+      };
+    });
+
+    const targetTime = Number.isFinite(video.duration) && video.duration > 1 ? Math.min(0.6, video.duration * 0.15) : 0;
+    if (targetTime > 0) {
+      await new Promise<void>((resolve) => {
+        const timeout = window.setTimeout(resolve, 2500);
+        video.onseeked = () => {
+          window.clearTimeout(timeout);
+          resolve();
+        };
+        try {
+          video.currentTime = targetTime;
+        } catch {
+          window.clearTimeout(timeout);
+          resolve();
+        }
+      });
+    }
+
+    const vw = video.videoWidth || 1280;
+    const vh = video.videoHeight || 720;
+    const scale = Math.min(1, 1280 / Math.max(vw, vh));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(vw * scale));
+    canvas.height = Math.max(1, Math.round(vh * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return undefined;
+
+    ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const blob =
+      (await canvasToBlob(canvas, 'image/webp', 0.8)) ||
+      (await canvasToBlob(canvas, 'image/jpeg', 0.82));
+    if (!blob) return undefined;
+
+    const saved = await saveBlobToMediaStore(blob, {
+      fileName: `${file.name}-poster.webp`,
+      originalBytes: blob.size,
+    });
+    return saved.url;
+  } catch {
+    return undefined;
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
+ * Optional in-browser 720p WebM video compressor for heavy raw camera/phone clips.
+ * Downscales to max 1280px wide and encodes via MediaRecorder (~1.8 Mbps).
+ */
+async function transcodeVideoTo720pWebm(
+  file: File,
+  onProgress?: (pct: number) => void
+): Promise<Blob | null> {
+  if (typeof MediaRecorder === 'undefined') return null;
+
+  const mimeCandidates = [
+    'video/webm;codecs=vp9,opus',
+    'video/webm;codecs=vp8,opus',
+    'video/webm;codecs=vp8',
+    'video/webm',
+  ];
+  const supportedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m));
+  if (!supportedMime) return null;
+
+  const objectUrl = URL.createObjectURL(file);
+  const video = document.createElement('video');
+  video.src = objectUrl;
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = 'auto';
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      video.onloadedmetadata = () => resolve();
+      video.onerror = () => reject(new Error('Could not decode video for compression'));
+    });
+
+    const duration = video.duration;
+    // Cap real-time browser transcode to 45s clips so the UI stays responsive
+    if (!Number.isFinite(duration) || duration <= 0 || duration > 45) {
+      return null;
+    }
+
+    const vw = video.videoWidth || 1280;
+    const vh = video.videoHeight || 720;
+    const scale = Math.min(1, 1280 / Math.max(vw, vh));
+    const width = Math.max(2, Math.round((vw * scale) / 2) * 2);
+    const height = Math.max(2, Math.round((vh * scale) / 2) * 2);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx || typeof canvas.captureStream !== 'function') return null;
+
+    const stream = canvas.captureStream(24);
+    const chunks: BlobPart[] = [];
+    const recorder = new MediaRecorder(stream, {
+      mimeType: supportedMime,
+      videoBitsPerSecond: 1_800_000,
+    });
+
+    recorder.ondataavailable = (ev) => {
+      if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+    };
+
+    const donePromise = new Promise<Blob>((resolve) => {
+      recorder.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' }));
+    });
+
+    let rafId = 0;
+    const drawFrame = () => {
+      if (video.paused || video.ended) return;
+      ctx.drawImage(video, 0, 0, width, height);
+      if (onProgress && duration > 0) {
+        onProgress(Math.min(99, Math.round((video.currentTime / duration) * 100)));
+      }
+      rafId = window.requestAnimationFrame(drawFrame);
+    };
+
+    recorder.start(250);
+    await video.play();
+    drawFrame();
+
+    await new Promise<void>((resolve) => {
+      video.onended = () => resolve();
+      video.onerror = () => resolve();
+    });
+
+    if (rafId) window.cancelAnimationFrame(rafId);
+    if (recorder.state !== 'inactive') {
+      recorder.stop();
+    }
+    stream.getTracks().forEach((t) => t.stop());
+
+    const result = await donePromise;
+    onProgress?.(100);
+    return result.size > 0 ? result : null;
+  } catch {
+    return null;
+  } finally {
+    video.pause();
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+/**
+ * Optimizes an uploaded video File:
+ * - Automatically extracts & compresses a WebP poster frame
+ * - Optionally transcodes heavy clips (<=45s) to 720p WebM when `compress: true`
+ * - Persists the binary video directly in IndexedDB (`idb://...`) so even large MP4/WebM files survive reloads
+ */
+export async function optimizeVideoFile(
+  file: File,
+  options: { compress?: boolean; onProgress?: (pct: number) => void } = {}
+): Promise<MediaOptimizationResult> {
+  const originalBytes = file.size;
+  const posterUrl = await extractVideoPoster(file);
+
+  let finalBlob: Blob = file;
+  let formatLabel = (file.type.split('/')[1] || 'MP4').toUpperCase();
+
+  if (options.compress && file.size > 1.5 * 1024 * 1024) {
+    const compressed = await transcodeVideoTo720pWebm(file, options.onProgress);
+    if (compressed && compressed.size < originalBytes) {
+      finalBlob = compressed;
+      formatLabel = 'WebM 720p';
+    }
+  }
+
+  const saved = await saveBlobToMediaStore(finalBlob, {
+    fileName: file.name,
+    originalBytes,
+  });
+  const savedPct = calcSavedPercent(originalBytes, saved.sizeBytes);
+
+  return {
+    url: saved.url,
+    posterUrl,
+    originalBytes,
+    optimizedBytes: saved.sizeBytes,
+    savedPercent: savedPct,
+    format: formatLabel,
+    persisted: isIdbUrl(saved.url),
+    sizeLabel: formatBytes(saved.sizeBytes),
+    summary:
+      savedPct > 0
+        ? `Compressed video ${formatBytes(originalBytes)} → ${formatBytes(saved.sizeBytes)} (${savedPct}% smaller · ${formatLabel}) + WebP poster generated`
+        : `Saved ${formatLabel} (${formatBytes(saved.sizeBytes)}) in binary media store${posterUrl ? ' + auto WebP poster' : ''}`,
+  };
+}
+
+/**
+ * Persists uploaded PDF files directly in IndexedDB binary storage (`idb://...`),
+ * avoiding base64 inflation and lifting the old 2MB localStorage cap.
+ */
+export async function optimizePdfFile(file: File): Promise<MediaOptimizationResult> {
+  const originalBytes = file.size;
+  const pdfBlob =
+    file.type === 'application/pdf'
+      ? file
+      : new Blob([await file.arrayBuffer()], { type: 'application/pdf' });
+
+  const saved = await saveBlobToMediaStore(pdfBlob, {
+    fileName: file.name,
+    originalBytes,
+  });
+
+  return {
+    url: saved.url,
+    originalBytes,
+    optimizedBytes: saved.sizeBytes,
+    savedPercent: 0,
+    format: 'PDF',
+    persisted: isIdbUrl(saved.url),
+    sizeLabel: formatBytes(saved.sizeBytes),
+    summary: `Stored PDF (${formatBytes(saved.sizeBytes)}) in persistent binary media store`,
+  };
+}

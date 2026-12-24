@@ -1,0 +1,287 @@
+/**
+ * Centralized API client for Coffee O'Clock Nepal CMS.
+ * Works identically against Cloudflare Pages Functions (/functions/api/[[route]].ts)
+ * and the local Express preview server (/server.ts).
+ *
+ * Security: The signed Admin Bearer token is held strictly in JS memory
+ * (never persisted in localStorage or sessionStorage).
+ */
+import { CmsData, FormSubmission } from '../types/cms';
+
+export type AuthMode = 'env' | 'claimed' | 'setup-required';
+
+export interface AuthStatusResponse {
+  configured: boolean;
+  mode: AuthMode;
+  kvBound: boolean;
+  r2Bound: boolean;
+  runtime: 'cloudflare-pages' | 'local-preview' | 'offline';
+}
+
+export interface AuthSessionResponse {
+  ok: boolean;
+  token: string;
+  adminId: string;
+  expiresAt: string;
+}
+
+let inMemoryAuthToken: string | null = null;
+let inMemoryAdminId: string | null = null;
+
+export function getAuthToken(): string | null {
+  return inMemoryAuthToken;
+}
+
+export function getSignedInAdminId(): string | null {
+  return inMemoryAdminId;
+}
+
+export function setAuthSession(token: string | null, adminId: string | null): void {
+  inMemoryAuthToken = token;
+  inMemoryAdminId = adminId;
+}
+
+export function clearAuthSession(): void {
+  inMemoryAuthToken = null;
+  inMemoryAdminId = null;
+}
+
+function authHeaders(extra: Record<string, string> = {}): Record<string, string> {
+  const headers: Record<string, string> = { ...extra };
+  if (inMemoryAuthToken) {
+    headers.Authorization = `Bearer ${inMemoryAuthToken}`;
+  }
+  return headers;
+}
+
+async function parseJsonSafe<T>(res: Response): Promise<T | null> {
+  try {
+    return (await res.json()) as T;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchAuthStatus(): Promise<AuthStatusResponse> {
+  try {
+    const res = await fetch('/api/auth/status', { cache: 'no-store' });
+    if (!res.ok) throw new Error('status_failed');
+    const json = await parseJsonSafe<AuthStatusResponse>(res);
+    if (json && typeof json.mode === 'string') return json;
+    throw new Error('bad_payload');
+  } catch {
+    return {
+      configured: false,
+      mode: 'setup-required',
+      kvBound: false,
+      r2Bound: false,
+      runtime: 'offline',
+    };
+  }
+}
+
+export async function setupAdminAccount(
+  adminId: string,
+  password: string
+): Promise<{ ok: boolean; adminId?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/setup', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminId, password }),
+    });
+    const json = await parseJsonSafe<AuthSessionResponse & { error?: string }>(res);
+    if (!res.ok || !json?.token) {
+      return { ok: false, error: json?.error || 'Could not complete admin setup.' };
+    }
+    setAuthSession(json.token, json.adminId);
+    return { ok: true, adminId: json.adminId };
+  } catch {
+    return { ok: false, error: 'Unable to reach the authentication server.' };
+  }
+}
+
+export async function loginAdminAccount(
+  adminId: string,
+  password: string
+): Promise<{ ok: boolean; adminId?: string; setupRequired?: boolean; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ adminId, password }),
+    });
+    const json = await parseJsonSafe<
+      AuthSessionResponse & { error?: string; setupRequired?: boolean }
+    >(res);
+    if (!res.ok || !json?.token) {
+      return {
+        ok: false,
+        setupRequired: Boolean(json?.setupRequired),
+        error: json?.error || 'Invalid Admin ID or password.',
+      };
+    }
+    setAuthSession(json.token, json.adminId);
+    return { ok: true, adminId: json.adminId };
+  } catch {
+    return { ok: false, error: 'Unable to reach the authentication server.' };
+  }
+}
+
+export async function changeAdminCredentialsApi(input: {
+  currentPassword: string;
+  newAdminId: string;
+  newPassword: string;
+}): Promise<{ ok: boolean; adminId?: string; error?: string }> {
+  try {
+    const res = await fetch('/api/auth/change-credentials', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(input),
+    });
+    const json = await parseJsonSafe<AuthSessionResponse & { error?: string }>(res);
+    if (!res.ok || !json?.token) {
+      return { ok: false, error: json?.error || 'Could not update credentials.' };
+    }
+    setAuthSession(json.token, json.adminId);
+    return { ok: true, adminId: json.adminId };
+  } catch {
+    return { ok: false, error: 'Unable to reach the authentication server.' };
+  }
+}
+
+export async function fetchRemoteCms(): Promise<{
+  ok: boolean;
+  data: Partial<CmsData> | null;
+}> {
+  try {
+    const res = await fetch('/api/cms', { cache: 'no-store' });
+    if (!res.ok) return { ok: false, data: null };
+    const json = await parseJsonSafe<{ data: Partial<CmsData> | null }>(res);
+    return { ok: true, data: json?.data || null };
+  } catch {
+    return { ok: false, data: null };
+  }
+}
+
+export async function saveRemoteCms(
+  cms: CmsData
+): Promise<{ ok: boolean; status?: number; error?: string; updatedAt?: string }> {
+  if (!inMemoryAuthToken) {
+    return { ok: false, status: 401, error: 'Not authenticated' };
+  }
+  try {
+    // Strip private submissions before sending to public CMS KV blob
+    const publicPayload: CmsData = { ...cms, submissions: [] };
+    const res = await fetch('/api/cms', {
+      method: 'PUT',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify(publicPayload),
+    });
+    const json = await parseJsonSafe<{ ok?: boolean; updatedAt?: string; error?: string }>(res);
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: json?.error || 'Failed to save CMS changes.' };
+    }
+    return { ok: true, status: res.status, updatedAt: json?.updatedAt };
+  } catch {
+    return { ok: false, error: 'Network error while saving to backend.' };
+  }
+}
+
+export async function submitPublicFormApi(
+  submission: FormSubmission
+): Promise<{ ok: boolean; submission?: FormSubmission }> {
+  try {
+    const res = await fetch('/api/submissions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(submission),
+    });
+    if (!res.ok) return { ok: false };
+    const json = await parseJsonSafe<{ ok: boolean; submission?: FormSubmission }>(res);
+    return { ok: Boolean(json?.ok), submission: json?.submission };
+  } catch {
+    return { ok: false };
+  }
+}
+
+export async function fetchAdminSubmissionsApi(): Promise<{
+  ok: boolean;
+  submissions: FormSubmission[];
+}> {
+  if (!inMemoryAuthToken) return { ok: false, submissions: [] };
+  try {
+    const res = await fetch('/api/submissions', {
+      headers: authHeaders(),
+      cache: 'no-store',
+    });
+    if (!res.ok) return { ok: false, submissions: [] };
+    const json = await parseJsonSafe<{ submissions?: FormSubmission[] }>(res);
+    return { ok: true, submissions: Array.isArray(json?.submissions) ? json!.submissions : [] };
+  } catch {
+    return { ok: false, submissions: [] };
+  }
+}
+
+export async function updateAdminSubmissionStatusApi(
+  id: string,
+  status: FormSubmission['status']
+): Promise<boolean> {
+  if (!inMemoryAuthToken) return false;
+  try {
+    const res = await fetch(`/api/submissions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ status }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteAdminSubmissionApi(id: string): Promise<boolean> {
+  if (!inMemoryAuthToken) return false;
+  try {
+    const res = await fetch(`/api/submissions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadMediaToBackend(
+  blob: Blob,
+  fileName: string
+): Promise<{ ok: boolean; url?: string; key?: string; sizeBytes?: number; error?: string }> {
+  if (!inMemoryAuthToken) {
+    return { ok: false, error: 'Admin sign-in required to upload to cloud storage.' };
+  }
+  try {
+    const mimeType = blob.type || 'application/octet-stream';
+    const res = await fetch('/api/media', {
+      method: 'POST',
+      headers: authHeaders({
+        'Content-Type': mimeType,
+        'X-File-Name': encodeURIComponent(fileName.slice(0, 120)),
+      }),
+      body: blob,
+    });
+    const json = await parseJsonSafe<{
+      ok?: boolean;
+      url?: string;
+      key?: string;
+      sizeBytes?: number;
+      error?: string;
+    }>(res);
+    if (!res.ok || !json?.url) {
+      return { ok: false, error: json?.error || 'Upload failed.' };
+    }
+    return { ok: true, url: json.url, key: json.key, sizeBytes: json.sizeBytes };
+  } catch {
+    return { ok: false, error: 'Could not reach media upload endpoint.' };
+  }
+}

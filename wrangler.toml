@@ -1,0 +1,29 @@
+# Cloudflare Pages configuration for Coffee O'Clock Nepal CMS
+# Deploy with: npm run build && npx wrangler pages deploy dist
+# Or connect your Git repository in Cloudflare Dashboard -> Workers & Pages -> Create -> Pages.
+
+name = "coffee-oclock-nepal"
+compatibility_date = "2025-01-15"
+pages_build_output_dir = "dist"
+
+# 1. Cloudflare KV Namespace — stores CMS content, admin credential hash (if not using env secrets), and form submissions.
+#    Create with: npx wrangler kv namespace create CMS_KV
+#    Then paste the returned id below (or bind "CMS_KV" in Cloudflare Pages Dashboard -> Settings -> Bindings).
+[[kv_namespaces]]
+binding = "CMS_KV"
+id = "REPLACE_WITH_YOUR_CLOUDFLARE_KV_NAMESPACE_ID"
+
+# 2. Cloudflare R2 Bucket — stores uploaded photos, videos, logos, cursors, and PDFs (served at /api/media/:key).
+#    Create with: npx wrangler r2 bucket create coffee-oclock-media
+#    Or bind "MEDIA_BUCKET" in Cloudflare Pages Dashboard -> Settings -> Bindings.
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "coffee-oclock-media"
+
+# 3. Required Secrets (NEVER commit real secrets to wrangler.toml — set them via CLI or Dashboard):
+#    npx wrangler pages secret put ADMIN_ID --project-name=coffee-oclock-nepal
+#    npx wrangler pages secret put ADMIN_PASSWORD --project-name=coffee-oclock-nepal
+#    npx wrangler pages secret put AUTH_SECRET --project-name=coffee-oclock-nepal
+#
+#    Optional (only if hosting frontend on a separate domain):
+#    npx wrangler pages secret put ALLOWED_ORIGIN --project-name=coffee-oclock-nepal
