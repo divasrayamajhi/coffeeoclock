@@ -27,7 +27,12 @@ import {
   submitPublicFormApi,
   updateAdminSubmissionStatusApi,
 } from '../utils/apiClient';
-import { resolveMediaUrl } from '../utils/mediaStore';
+import {
+  isIdbUrl,
+  readBlobFromIdbUrl,
+  resolveMediaUrl,
+  saveBlobToMediaStore,
+} from '../utils/mediaStore';
 
 const STORAGE_KEY = 'coffee_oclock_nepal_cms_v4';
 const SYNC_CHANNEL_NAME = 'coffee_oclock_cms_sync';
@@ -41,9 +46,12 @@ interface CmsContextValue {
   adminId: string | null;
   authStatus: AuthStatusResponse | null;
   syncStatus: SyncStatus;
+  hasPendingSave: boolean;
+  localOnlyMediaCount: number;
   storageWarning: string | null;
   clearStorageWarning: () => void;
   saveNow: () => Promise<boolean>;
+  syncLocalMediaToCloud: () => Promise<{ migrated: number; failed: number }>;
   refreshRemoteCms: (force?: boolean) => Promise<void>;
   refreshAuthStatus: () => Promise<AuthStatusResponse>;
   setupAdmin: (
@@ -150,20 +158,68 @@ function loadCachedCmsData(): CmsData {
   }
 }
 
+function collectLocalMediaUrls(node: unknown, out: Set<string>): void {
+  if (typeof node === 'string') {
+    if (isIdbUrl(node) || node.startsWith('blob:')) {
+      out.add(node);
+    }
+    return;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) collectLocalMediaUrls(item, out);
+    return;
+  }
+  if (node && typeof node === 'object') {
+    for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
+      if (key === 'submissions') continue;
+      collectLocalMediaUrls(val, out);
+    }
+  }
+}
+
+function replaceStringsDeep<T>(node: T, replacements: Map<string, string>): T {
+  if (typeof node === 'string') {
+    return (replacements.get(node) ?? node) as unknown as T;
+  }
+  if (Array.isArray(node)) {
+    return node.map((item) => replaceStringsDeep(item, replacements)) as unknown as T;
+  }
+  if (node && typeof node === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
+      out[key] = key === 'submissions' ? val : replaceStringsDeep(val, replacements);
+    }
+    return out as T;
+  }
+  return node;
+}
+
 export function CmsProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<CmsData>(() => loadCachedCmsData());
   const [isAdminAuthed, setIsAdminAuthed] = useState<boolean>(false);
   const [adminId, setAdminId] = useState<string | null>(null);
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle');
+  const [hasPendingSave, setHasPendingSave] = useState<boolean>(false);
   const [storageWarning, setStorageWarning] = useState<string | null>(null);
 
   const isRemoteSyncRef = useRef(false);
   const dirtyForServerRef = useRef(false);
+  const pendingSaveRef = useRef(false);
+  const saveSeqRef = useRef(0);
+  const dataRef = useRef<CmsData>(data);
   const saveTimerRef = useRef<number | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const lastRemoteSyncAtRef = useRef<number>(0);
   const syncStatusRef = useRef<SyncStatus>('idle');
+
+  dataRef.current = data;
+
+  const localOnlyMediaCount = React.useMemo(() => {
+    const found = new Set<string>();
+    collectLocalMediaUrls(data, found);
+    return found.size;
+  }, [data]);
 
   useEffect(() => {
     syncStatusRef.current = syncStatus;
@@ -176,7 +232,8 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshRemoteCms = useCallback(async (force = false) => {
-    const isBusySaving = () => dirtyForServerRef.current || syncStatusRef.current === 'saving';
+    const isBusySaving = () =>
+      pendingSaveRef.current || dirtyForServerRef.current || syncStatusRef.current === 'saving';
     if (isBusySaving()) return;
     const now = Date.now();
     if (!force && now - lastRemoteSyncAtRef.current < 3000) return;
@@ -331,22 +388,37 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
     if (isAdminAuthed && dirtyForServerRef.current) {
       dirtyForServerRef.current = false;
+      pendingSaveRef.current = true;
+      setHasPendingSave(true);
+      const seq = saveSeqRef.current;
+      syncStatusRef.current = 'saving';
       setSyncStatus('saving');
       if (saveTimerRef.current) {
         window.clearTimeout(saveTimerRef.current);
       }
       saveTimerRef.current = window.setTimeout(async () => {
-        const res = await saveRemoteCms(publicSnapshot);
+        saveTimerRef.current = null;
+        const latestSnapshot: CmsData = { ...dataRef.current, submissions: [] };
+        const res = await saveRemoteCms(latestSnapshot);
+        if (seq !== saveSeqRef.current) {
+          // A newer mutation arrived while this request was in-flight; keep saving state until newer write finishes
+          return;
+        }
+        pendingSaveRef.current = false;
+        setHasPendingSave(false);
         if (res.ok) {
+          syncStatusRef.current = 'saved';
           setSyncStatus('saved');
           setStorageWarning(null);
         } else if (res.status === 401) {
           clearAuthSession();
           setIsAdminAuthed(false);
           setAdminId(null);
+          syncStatusRef.current = 'error';
           setSyncStatus('error');
           setStorageWarning('Your admin session expired. Please sign in again to save changes.');
         } else {
+          syncStatusRef.current = 'error';
           setSyncStatus('error');
           setStorageWarning(
             res.error || 'Could not sync changes to backend storage. Check your Cloudflare KV binding.'
@@ -461,7 +533,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   }, [data.settings.theme]);
 
   const mutate = useCallback((updater: (prev: CmsData) => CmsData) => {
+    saveSeqRef.current += 1;
     dirtyForServerRef.current = true;
+    pendingSaveRef.current = true;
+    setHasPendingSave(true);
     setData((prev) => ({
       ...updater(prev),
       updatedAt: new Date().toISOString(),
@@ -512,8 +587,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
 
   const logoutAdmin = useCallback(() => {
     clearAuthSession();
+    dirtyForServerRef.current = false;
+    pendingSaveRef.current = false;
+    setHasPendingSave(false);
     setIsAdminAuthed(false);
     setAdminId(null);
+    syncStatusRef.current = 'idle';
     setSyncStatus('idle');
     // Clear private inbox submissions from client memory on logout
     isRemoteSyncRef.current = true;
@@ -759,7 +838,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       ) {
         return { ok: false, error: 'Invalid CMS backup structure.' };
       }
+      saveSeqRef.current += 1;
       dirtyForServerRef.current = true;
+      pendingSaveRef.current = true;
+      setHasPendingSave(true);
       setData({
         ...mergeCmsData(parsed),
         updatedAt: new Date().toISOString(),
@@ -771,7 +853,10 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const resetToDefaults = useCallback(() => {
+    saveSeqRef.current += 1;
     dirtyForServerRef.current = true;
+    pendingSaveRef.current = true;
+    setHasPendingSave(true);
     setData({ ...DEFAULT_CMS_DATA, updatedAt: new Date().toISOString() });
     setStorageWarning(null);
   }, []);
@@ -782,9 +867,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       window.clearTimeout(saveTimerRef.current);
       saveTimerRef.current = null;
     }
+    dirtyForServerRef.current = false;
+    pendingSaveRef.current = true;
+    setHasPendingSave(true);
+    const seq = ++saveSeqRef.current;
+    syncStatusRef.current = 'saving';
     setSyncStatus('saving');
-    const res = await saveRemoteCms({ ...data, submissions: [] });
+    const res = await saveRemoteCms({ ...dataRef.current, submissions: [] });
+    if (seq === saveSeqRef.current) {
+      pendingSaveRef.current = false;
+      setHasPendingSave(false);
+    }
     if (res.ok) {
+      syncStatusRef.current = 'saved';
       setSyncStatus('saved');
       setStorageWarning(null);
       return true;
@@ -793,16 +888,70 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       clearAuthSession();
       setIsAdminAuthed(false);
       setAdminId(null);
+      syncStatusRef.current = 'error';
       setSyncStatus('error');
       setStorageWarning('Your admin session expired. Please sign in again to save changes.');
       return false;
     }
+    syncStatusRef.current = 'error';
     setSyncStatus('error');
     setStorageWarning(
       res.error || 'Could not sync changes to backend storage. Check your Cloudflare KV binding.'
     );
     return false;
-  }, [data, isAdminAuthed]);
+  }, [isAdminAuthed]);
+
+  const syncLocalMediaToCloud = useCallback(async (): Promise<{
+    migrated: number;
+    failed: number;
+  }> => {
+    if (!isAdminAuthed) return { migrated: 0, failed: 0 };
+    const found = new Set<string>();
+    collectLocalMediaUrls(dataRef.current, found);
+    if (found.size === 0) return { migrated: 0, failed: 0 };
+
+    const replacements = new Map<string, string>();
+    let migrated = 0;
+    let failed = 0;
+
+    for (const localUrl of found) {
+      if (!isIdbUrl(localUrl)) {
+        failed += 1;
+        continue;
+      }
+      const record = await readBlobFromIdbUrl(localUrl);
+      if (!record?.blob) {
+        failed += 1;
+        continue;
+      }
+      const saved = await saveBlobToMediaStore(record.blob, {
+        fileName: record.fileName,
+        originalBytes: record.blob.size,
+      });
+      if (saved.storage === 'cloud' && saved.url && !isIdbUrl(saved.url)) {
+        replacements.set(localUrl, saved.url);
+        migrated += 1;
+      } else {
+        failed += 1;
+      }
+    }
+
+    if (replacements.size > 0) {
+      const updated: CmsData = {
+        ...replaceStringsDeep(dataRef.current, replacements),
+        updatedAt: new Date().toISOString(),
+      };
+      dataRef.current = updated;
+      saveSeqRef.current += 1;
+      dirtyForServerRef.current = true;
+      pendingSaveRef.current = true;
+      setHasPendingSave(true);
+      setData(updated);
+      await saveNow();
+    }
+
+    return { migrated, failed };
+  }, [isAdminAuthed, saveNow]);
 
   return (
     <CmsContext.Provider
@@ -812,9 +961,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         adminId,
         authStatus,
         syncStatus,
+        hasPendingSave,
+        localOnlyMediaCount,
         storageWarning,
         clearStorageWarning: () => setStorageWarning(null),
         saveNow,
+        syncLocalMediaToCloud,
         refreshRemoteCms,
         refreshAuthStatus,
         setupAdmin,

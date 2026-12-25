@@ -27,10 +27,16 @@ export function getVideoEmbedUrl(
   if (ytMatch) {
     const id = ytMatch[1];
     const shouldAuto = autoplay || background;
+    const origin =
+      typeof window !== 'undefined' && window.location?.origin?.startsWith('http')
+        ? window.location.origin
+        : '';
     const params = new URLSearchParams({
       rel: '0',
       modestbranding: '1',
       playsinline: '1',
+      enablejsapi: '1',
+      ...(origin ? { origin } : {}),
       ...(shouldAuto ? { autoplay: '1', loop: '1', playlist: id } : {}),
       ...(muted || background || shouldAuto ? { mute: '1' } : {}),
       ...(background ? { controls: '0', iv_load_policy: '3', disablekb: '1' } : {}),
@@ -45,6 +51,7 @@ export function getVideoEmbedUrl(
     const shouldAuto = autoplay || background;
     const params = new URLSearchParams({
       playsinline: '1',
+      api: '1',
       ...(shouldAuto ? { autoplay: '1', loop: '1' } : {}),
       ...(muted || background || shouldAuto ? { muted: '1' } : {}),
       ...(background ? { background: '1', byline: '0', title: '0' } : {}),

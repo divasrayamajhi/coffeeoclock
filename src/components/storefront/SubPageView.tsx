@@ -379,10 +379,11 @@ function PageHeroMedia({
           alt={activeSlide.title}
           mediaType={activeSlide.mediaType}
           posterUrl={activeSlide.posterUrl}
+          backgroundVideo={activeSlide.mediaType === 'video'}
           autoPlay={true}
           muted={true}
           loop={true}
-          controls={activeSlide.mediaType === 'video'}
+          controls={false}
           className="w-full h-full object-cover"
         />
         {page.heroSlides.length > 1 && (
@@ -417,11 +418,11 @@ function PageHeroMedia({
       alt={page.title}
       mediaType={page.heroMediaType === 'video' ? 'video' : 'image'}
       posterUrl={page.heroPosterUrl}
-      backgroundVideo={backgroundVideo}
+      backgroundVideo={backgroundVideo || page.heroMediaType === 'video'}
       autoPlay={true}
       muted={true}
       loop={true}
-      controls={page.heroMediaType === 'video' && !backgroundVideo}
+      controls={false}
       className="w-full h-full object-cover"
       fallbackTitle={page.title}
     />
@@ -651,6 +652,11 @@ function PageBlockRenderer({
                       alt={block.heading}
                       mediaType={block.mediaType || 'image'}
                       posterUrl={block.posterUrl}
+                      backgroundVideo={block.mediaType === 'video'}
+                      autoPlay={true}
+                      muted={true}
+                      loop={true}
+                      controls={false}
                       className="w-full h-full object-cover"
                     />
                   </ParallaxFrame>
@@ -695,6 +701,11 @@ function PageBlockRenderer({
                       alt={block.heading}
                       mediaType={block.mediaType || 'image'}
                       posterUrl={block.posterUrl}
+                      backgroundVideo={block.mediaType === 'video'}
+                      autoPlay={true}
+                      muted={true}
+                      loop={true}
+                      controls={false}
                       className="w-full h-full object-cover"
                     />
                   </ParallaxFrame>
@@ -793,12 +804,12 @@ function PageBlockRenderer({
           ) : (
             <div>
               <div
-                className="hidden md:grid md:grid-cols-12 gap-x-6 pb-3 text-[11px] font-medium tracking-[0.12em] uppercase"
+                className="grid grid-cols-[minmax(0,1fr)_auto_auto] md:grid-cols-12 gap-x-3 sm:gap-x-6 pb-3 text-[10px] sm:text-[11px] font-medium tracking-[0.12em] uppercase"
                 style={{ color: mutedColor }}
               >
                 <div className="md:col-span-5">Item</div>
-                <div className="md:col-span-3">Category</div>
-                <div className="md:col-span-4 text-right">Price</div>
+                <div className="md:col-span-4 text-right md:text-left">Category</div>
+                <div className="md:col-span-3 text-right">Price</div>
               </div>
 
               <div
@@ -816,32 +827,22 @@ function PageBlockRenderer({
                   const notes = item.notes?.trim();
 
                   return (
-                    <div key={item.id} className="py-4 sm:py-5">
-                      {/* Single-line primary row: Title | Category | Price */}
-                      <div className="flex items-baseline justify-between gap-3 md:grid md:grid-cols-12 md:gap-x-6 md:items-baseline">
-                        <div className="min-w-0 flex-1 md:col-span-5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 md:block">
-                          <h3 className="font-editorial text-base sm:text-lg lg:text-[1.25rem] font-medium leading-snug">
-                            {item.name}
-                          </h3>
-                          {categoryLabel && (
-                            <span
-                              className="md:hidden text-[11px] sm:text-xs font-normal tracking-wide"
-                              style={{ color: mutedColor }}
-                            >
-                              · {categoryLabel}
-                            </span>
-                          )}
-                        </div>
+                    <div key={item.id} className="py-3.5 sm:py-5">
+                      {/* Strictly single-line primary row on mobile & desktop: Title | Category | Price */}
+                      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] md:grid-cols-12 gap-x-3 sm:gap-x-6 items-baseline">
+                        <h3 className="min-w-0 md:col-span-5 font-editorial text-[15px] sm:text-lg lg:text-[1.25rem] font-medium leading-snug truncate">
+                          {item.name}
+                        </h3>
 
                         <div
-                          className="hidden md:block md:col-span-3 text-xs lg:text-[13px] tracking-wide truncate"
+                          className="md:col-span-4 text-[11px] sm:text-xs lg:text-[13px] tracking-wide truncate max-w-[100px] sm:max-w-[180px] md:max-w-none text-right md:text-left"
                           style={{ color: mutedColor }}
                         >
                           {categoryLabel}
                         </div>
 
-                        <div className="shrink-0 md:col-span-4 text-right flex flex-wrap items-baseline justify-end gap-x-1.5">
-                          <span className="font-mono text-sm sm:text-base font-medium tabular-nums whitespace-nowrap">
+                        <div className="md:col-span-3 text-right shrink-0 flex items-baseline justify-end gap-x-1">
+                          <span className="font-mono text-xs sm:text-base font-medium tabular-nums whitespace-nowrap">
                             {formatNpr(item.priceNpr)}
                           </span>
                           {unitLabel && (
@@ -855,19 +856,19 @@ function PageBlockRenderer({
                         </div>
                       </div>
 
-                      {/* Optional small description & tasting notes cleanly underneath the title */}
+                      {/* Optional small description, unit (mobile), & tasting notes cleanly underneath the title */}
                       {(desc || notes || unitLabel) && (
                         <div
                           className={
                             !desc && !notes
-                              ? 'sm:hidden mt-1'
+                              ? 'sm:hidden mt-0.5'
                               : 'mt-1 md:grid md:grid-cols-12 md:gap-x-6'
                           }
                         >
-                          <div className="md:col-span-8">
+                          <div className="md:col-span-9">
                             {unitLabel && (
                               <p
-                                className="sm:hidden text-[11px] mb-0.5"
+                                className="sm:hidden text-[11px] leading-snug"
                                 style={{ color: mutedColor }}
                               >
                                 {unitLabel}
@@ -875,7 +876,7 @@ function PageBlockRenderer({
                             )}
                             {desc && (
                               <p
-                                className="text-xs leading-relaxed"
+                                className="text-[11px] sm:text-xs leading-relaxed"
                                 style={{ color: mutedColor }}
                               >
                                 {desc}
@@ -1024,7 +1025,11 @@ function SubPageCarouselBlock({
               alt={active.title}
               mediaType={active.mediaType}
               posterUrl={active.posterUrl}
-              controls={active.mediaType === 'video'}
+              backgroundVideo={active.mediaType === 'video'}
+              autoPlay={true}
+              muted={true}
+              loop={true}
+              controls={false}
               className="w-full h-full object-cover"
             />
           </ParallaxFrame>

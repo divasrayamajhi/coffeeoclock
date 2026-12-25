@@ -159,6 +159,26 @@ export async function resolveMediaUrl(url?: string | null): Promise<string> {
   }
 }
 
+export async function readBlobFromIdbUrl(
+  url?: string | null
+): Promise<{ blob: Blob; fileName: string } | null> {
+  if (!url || !isIdbUrl(url)) return null;
+  const id = url.slice(IDB_PREFIX.length);
+  try {
+    const db = await openMediaDb();
+    const record = await new Promise<StoredMediaRecord | undefined>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).get(id);
+      req.onsuccess = () => resolve(req.result as StoredMediaRecord | undefined);
+      req.onerror = () => reject(req.error);
+    });
+    if (!record?.blob) return null;
+    return { blob: record.blob, fileName: record.fileName || id };
+  } catch {
+    return null;
+  }
+}
+
 export function getCachedResolvedMediaUrl(url?: string | null): string {
   if (!url) return '';
   if (!isIdbUrl(url)) return url;

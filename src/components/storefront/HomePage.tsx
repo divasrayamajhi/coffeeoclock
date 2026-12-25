@@ -37,15 +37,23 @@ export function HomePage({ onNavigate }: HomePageProps) {
     setHeroMuted(true);
   }, [homeHero.videoUrl]);
 
+  const isHeroVideo = homeHero.mode === 'video';
+
   useEffect(() => {
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const el = heroBgRef.current;
+    if (!el) return;
+    // Disable CSS scale/parallax transform on video heroes so iOS Safari never clips or blocks video playback
+    if (isHeroVideo || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      el.style.transform = 'none';
+      return;
+    }
     let rafId = 0;
 
     const update = () => {
       rafId = 0;
       const section = heroSectionRef.current;
-      const el = heroBgRef.current;
-      if (!section || !el) return;
+      const bg = heroBgRef.current;
+      if (!section || !bg) return;
 
       const rect = section.getBoundingClientRect();
       const h = rect.height || window.innerHeight || 700;
@@ -56,7 +64,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       const maxShift = Math.min(44, h * 0.055);
       const translate = progress * maxShift;
       const scale = 1.14 - progress * 0.03;
-      el.style.transform = `translate3d(0, ${translate.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+      bg.style.transform = `translate3d(0, ${translate.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
     };
 
     const onScroll = () => {
@@ -71,7 +79,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', onScroll);
     };
-  }, []);
+  }, [isHeroVideo]);
 
   useEffect(() => {
     if (
@@ -101,7 +109,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
       <section className="px-3 sm:px-4 lg:px-5 pt-4 sm:pt-5 lg:pt-6">
         <div
           ref={heroSectionRef}
-          className="max-w-[1360px] mx-auto relative parallax-clip min-h-[76vh] lg:min-h-[calc(100svh-120px)] text-[#F6F6F3] flex items-end"
+          className="max-w-[1360px] mx-auto relative parallax-clip min-h-[76svh] lg:min-h-[calc(100svh-120px)] text-[#F6F6F3] flex items-end"
           style={{
             borderRadius: `${theme.cardRadiusPx}px`,
             backgroundColor: theme.darkBandColor,
@@ -110,8 +118,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
           {/* Parallax Background Media Layer */}
           <div
             ref={heroBgRef}
-            className="absolute inset-0 will-change-transform"
-            style={{ transform: 'translate3d(0, 0, 0) scale(1.14)' }}
+            className={`absolute inset-0 ${isHeroVideo ? '' : 'will-change-transform'}`}
+            style={isHeroVideo ? undefined : { transform: 'translate3d(0, 0, 0) scale(1.14)' }}
           >
             {homeHero.mode === 'video' && (
               <MediaRenderer
@@ -382,7 +390,8 @@ function PillarCard({
                   autoPlay={true}
                   muted={true}
                   loop={true}
-                  controls={isVideo}
+                  backgroundVideo={isVideo}
+                  controls={false}
                   className="w-full h-full object-cover"
                   fallbackTitle={pillar.eyebrow}
                 />
@@ -447,7 +456,8 @@ function PillarCard({
                   autoPlay={true}
                   muted={true}
                   loop={true}
-                  controls={isVideo}
+                  backgroundVideo={isVideo}
+                  controls={false}
                   className="w-full h-full object-cover"
                   fallbackTitle={pillar.eyebrow}
                 />
@@ -498,7 +508,8 @@ function PillarCard({
               autoPlay={true}
               muted={true}
               loop={true}
-              controls={isVideo}
+              backgroundVideo={isVideo}
+              controls={false}
               className="w-full h-full object-cover"
               fallbackTitle={pillar.eyebrow}
             />
@@ -567,7 +578,8 @@ function PillarCard({
                 autoPlay={true}
                 muted={true}
                 loop={true}
-                controls={isVideo}
+                backgroundVideo={isVideo}
+                controls={false}
                 className="w-full h-full object-cover"
                 fallbackTitle={pillar.eyebrow}
               />

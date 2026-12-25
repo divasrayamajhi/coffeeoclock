@@ -142,10 +142,11 @@ export function EventDetailView({ event, onNavigate }: EventDetailViewProps) {
                     alt={event.title}
                     mediaType={event.heroMediaType === 'video' ? 'video' : 'image'}
                     posterUrl={event.coverImageUrl}
+                    backgroundVideo={event.heroMediaType === 'video'}
                     autoPlay={true}
                     muted={true}
                     loop={true}
-                    controls={event.heroMediaType === 'video'}
+                    controls={false}
                     className="w-full h-full object-cover"
                     fallbackTitle={event.title}
                   />
@@ -234,6 +235,11 @@ function EventSectionRenderer({
                       alt={section.heading}
                       mediaType={section.mediaType || 'image'}
                       posterUrl={section.posterUrl}
+                      backgroundVideo={section.mediaType === 'video'}
+                      autoPlay={true}
+                      muted={true}
+                      loop={true}
+                      controls={false}
                       className="w-full h-full object-cover"
                     />
                   </ParallaxFrame>
@@ -278,6 +284,11 @@ function EventSectionRenderer({
                       alt={section.heading}
                       mediaType={section.mediaType || 'image'}
                       posterUrl={section.posterUrl}
+                      backgroundVideo={section.mediaType === 'video'}
+                      autoPlay={true}
+                      muted={true}
+                      loop={true}
+                      controls={false}
                       className="w-full h-full object-cover"
                     />
                   </ParallaxFrame>

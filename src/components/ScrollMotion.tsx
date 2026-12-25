@@ -35,21 +35,34 @@ export function ScrollReveal({
       return;
     }
 
+    const reveal = () => {
+      setShown(true);
+    };
+
     const observer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight) {
-            setShown(true);
+          if (entry.isIntersecting || entry.boundingClientRect.top < window.innerHeight + 60) {
+            reveal();
             observer.disconnect();
             break;
           }
         }
       },
-      { threshold: 0.01, rootMargin: '0px 0px 40px 0px' }
+      { threshold: 0.01, rootMargin: '0px 0px 80px 0px' }
     );
 
     observer.observe(el);
-    return () => observer.disconnect();
+    // Safety fallback: ensure dynamically hydrated CMS content is never trapped invisible on mobile
+    const safetyTimer = window.setTimeout(() => {
+      reveal();
+      observer.disconnect();
+    }, 900);
+
+    return () => {
+      window.clearTimeout(safetyTimer);
+      observer.disconnect();
+    };
   }, []);
 
   useEffect(() => {

@@ -265,6 +265,30 @@ export async function deleteAdminSubmissionApi(id: string): Promise<boolean> {
   }
 }
 
+function inferMimeFromFileName(fileName: string): string {
+  const lower = fileName.trim().toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  if (dot < 0) return '';
+  const ext = lower.slice(dot + 1);
+  const map: Record<string, string> = {
+    mp4: 'video/mp4',
+    m4v: 'video/x-m4v',
+    mov: 'video/quicktime',
+    webm: 'video/webm',
+    ogv: 'video/ogg',
+    ogg: 'video/ogg',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    png: 'image/png',
+    webp: 'image/webp',
+    gif: 'image/gif',
+    svg: 'image/svg+xml',
+    ico: 'image/x-icon',
+    pdf: 'application/pdf',
+  };
+  return map[ext] || '';
+}
+
 export async function uploadMediaToBackend(
   blob: Blob,
   fileName: string
@@ -273,7 +297,11 @@ export async function uploadMediaToBackend(
     return { ok: false, error: 'Admin sign-in required to upload to cloud storage.' };
   }
   try {
-    const mimeType = blob.type || 'application/octet-stream';
+    const rawType = (blob.type || '').split(';')[0].trim().toLowerCase();
+    const mimeType =
+      rawType && rawType !== 'application/octet-stream'
+        ? rawType
+        : inferMimeFromFileName(fileName) || 'application/octet-stream';
     const res = await fetch('/api/media', {
       method: 'POST',
       headers: authHeaders({
@@ -290,7 +318,7 @@ export async function uploadMediaToBackend(
       error?: string;
     }>(res);
     if (!res.ok || !json?.url) {
-      return { ok: false, error: json?.error || 'Upload failed.' };
+      return { ok: false, error: json?.error || `Upload failed (HTTP ${res.status}).` };
     }
     return { ok: true, url: json.url, key: json.key, sizeBytes: json.sizeBytes };
   } catch {
