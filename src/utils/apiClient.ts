@@ -64,7 +64,10 @@ async function parseJsonSafe<T>(res: Response): Promise<T | null> {
 
 export async function fetchAuthStatus(): Promise<AuthStatusResponse> {
   try {
-    const res = await fetch('/api/auth/status', { cache: 'no-store' });
+    const res = await fetch(`/api/auth/status?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+    });
     if (!res.ok) throw new Error('status_failed');
     const json = await parseJsonSafe<AuthStatusResponse>(res);
     if (json && typeof json.mode === 'string') return json;
@@ -155,7 +158,10 @@ export async function fetchRemoteCms(): Promise<{
   data: Partial<CmsData> | null;
 }> {
   try {
-    const res = await fetch('/api/cms', { cache: 'no-store' });
+    const res = await fetch(`/api/cms?_t=${Date.now()}`, {
+      cache: 'no-store',
+      headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' },
+    });
     if (!res.ok) return { ok: false, data: null };
     const json = await parseJsonSafe<{ data: Partial<CmsData> | null }>(res);
     return { ok: true, data: json?.data || null };
@@ -217,8 +223,8 @@ export async function fetchAdminSubmissionsApi(): Promise<{
 }> {
   if (!inMemoryAuthToken) return { ok: false, submissions: [] };
   try {
-    const res = await fetch('/api/submissions', {
-      headers: authHeaders(),
+    const res = await fetch(`/api/submissions?_t=${Date.now()}`, {
+      headers: authHeaders({ 'Cache-Control': 'no-cache', Pragma: 'no-cache' }),
       cache: 'no-store',
     });
     if (!res.ok) return { ok: false, submissions: [] };

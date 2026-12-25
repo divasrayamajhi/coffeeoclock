@@ -142,6 +142,9 @@ export function EventDetailView({ event, onNavigate }: EventDetailViewProps) {
                     alt={event.title}
                     mediaType={event.heroMediaType === 'video' ? 'video' : 'image'}
                     posterUrl={event.coverImageUrl}
+                    autoPlay={true}
+                    muted={true}
+                    loop={true}
                     controls={event.heroMediaType === 'video'}
                     className="w-full h-full object-cover"
                     fallbackTitle={event.title}
@@ -604,16 +607,21 @@ function EventGallerySection({
                 className="relative w-full aspect-[4/3] overflow-hidden bg-black/10 cursor-pointer text-left block"
               >
                 <MediaRenderer
-                  src={item.mediaType === 'video' ? item.posterUrl || '' : item.url}
+                  src={item.url}
                   alt={item.caption}
-                  mediaType="image"
+                  mediaType={item.mediaType === 'video' ? 'video' : 'image'}
+                  posterUrl={item.posterUrl}
+                  backgroundVideo={item.mediaType === 'video'}
+                  autoPlay={true}
+                  muted={true}
+                  loop={true}
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                   fallbackTitle={item.caption}
                 />
                 {item.mediaType === 'video' && (
-                  <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                    <span className="w-12 h-12 rounded-full bg-white text-[#131509] flex items-center justify-center">
-                      <Play className="w-5 h-5 ml-0.5" />
+                  <div className="absolute bottom-3 right-3 pointer-events-none z-20">
+                    <span className="w-8 h-8 rounded-full bg-[#131509]/70 text-white flex items-center justify-center backdrop-blur-xs">
+                      <Play className="w-3.5 h-3.5 ml-0.5" />
                     </span>
                   </div>
                 )}
@@ -656,7 +664,9 @@ function EventGallerySection({
                 alt={lightbox.caption}
                 mediaType={lightbox.mediaType === 'video' ? 'video' : 'image'}
                 posterUrl={lightbox.posterUrl}
-                autoPlay={lightbox.mediaType === 'video'}
+                autoPlay={true}
+                muted={true}
+                loop={true}
                 controls={true}
                 className="w-full h-full object-contain"
               />

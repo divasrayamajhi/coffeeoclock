@@ -23,10 +23,16 @@ function readRouteFromLocation(): string {
 }
 
 function CoffeeOClockApp() {
-  const { data } = useCms();
+  const { data, refreshRemoteCms } = useCms();
   const { theme } = data.settings;
   const resolvedBgImage = useResolvedMediaUrl(theme.backgroundImageUrl);
   const [currentPath, setCurrentPath] = useState<string>(() => readRouteFromLocation());
+
+  useEffect(() => {
+    if (currentPath !== '/admin') {
+      void refreshRemoteCms(false);
+    }
+  }, [currentPath, refreshRemoteCms]);
 
   useEffect(() => {
     const syncRoute = () => {

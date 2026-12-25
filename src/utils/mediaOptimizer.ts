@@ -264,20 +264,42 @@ async function extractVideoPoster(file: File): Promise<string | undefined> {
  * Optional in-browser 720p WebM video compressor for heavy raw camera/phone clips.
  * Downscales to max 1280px wide and encodes via MediaRecorder (~1.8 Mbps).
  */
-async function transcodeVideoTo720pWebm(
+async function transcodeVideoTo720p(
   file: File,
   onProgress?: (pct: number) => void
-): Promise<Blob | null> {
+): Promise<{ blob: Blob; label: string } | null> {
   if (typeof MediaRecorder === 'undefined') return null;
 
-  const mimeCandidates = [
+  // Prefer MP4 (H.264) for universal iOS Safari + Android + Desktop autoplay compatibility.
+  // Never convert an already mobile-friendly MP4/MOV into WebM, which breaks iOS Safari playback!
+  const isAlreadyMp4OrMov =
+    file.type === 'video/mp4' ||
+    file.type === 'video/quicktime' ||
+    file.type === 'video/x-m4v' ||
+    /\.(mp4|mov|m4v)$/i.test(file.name);
+
+  const mp4Candidates = [
+    'video/mp4;codecs=avc1.42E01E,mp4a.40.2',
+    'video/mp4;codecs=avc1.42E01E',
+    'video/mp4',
+  ];
+  const webmCandidates = [
     'video/webm;codecs=vp9,opus',
     'video/webm;codecs=vp8,opus',
     'video/webm;codecs=vp8',
     'video/webm',
   ];
-  const supportedMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m));
+
+  const supportedMp4 = mp4Candidates.find((m) => MediaRecorder.isTypeSupported(m));
+  const supportedWebm = isAlreadyMp4OrMov
+    ? undefined
+    : webmCandidates.find((m) => MediaRecorder.isTypeSupported(m));
+
+  const supportedMime = supportedMp4 || supportedWebm;
   if (!supportedMime) return null;
+
+  const outputMime = supportedMp4 ? 'video/mp4' : 'video/webm';
+  const outputLabel = supportedMp4 ? 'MP4 720p' : 'WebM 720p';
 
   const objectUrl = URL.createObjectURL(file);
   const video = document.createElement('video');
@@ -322,7 +344,7 @@ async function transcodeVideoTo720pWebm(
     };
 
     const donePromise = new Promise<Blob>((resolve) => {
-      recorder.onstop = () => resolve(new Blob(chunks, { type: 'video/webm' }));
+      recorder.onstop = () => resolve(new Blob(chunks, { type: outputMime }));
     });
 
     let rafId = 0;
@@ -352,7 +374,7 @@ async function transcodeVideoTo720pWebm(
 
     const result = await donePromise;
     onProgress?.(100);
-    return result.size > 0 ? result : null;
+    return result.size > 0 ? { blob: result, label: outputLabel } : null;
   } catch {
     return null;
   } finally {
@@ -364,8 +386,8 @@ async function transcodeVideoTo720pWebm(
 /**
  * Optimizes an uploaded video File:
  * - Automatically extracts & compresses a WebP poster frame
- * - Optionally transcodes heavy clips (<=45s) to 720p WebM when `compress: true`
- * - Persists the binary video directly in IndexedDB (`idb://...`) so even large MP4/WebM files survive reloads
+ * - Optionally transcodes heavy clips (<=45s) while preserving iOS Safari MP4 compatibility
+ * - Uploads to Cloudflare R2 (/api/media) so videos work across both mobile and desktop
  */
 export async function optimizeVideoFile(
   file: File,
@@ -378,10 +400,10 @@ export async function optimizeVideoFile(
   let formatLabel = (file.type.split('/')[1] || 'MP4').toUpperCase();
 
   if (options.compress && file.size > 1.5 * 1024 * 1024) {
-    const compressed = await transcodeVideoTo720pWebm(file, options.onProgress);
-    if (compressed && compressed.size < originalBytes) {
-      finalBlob = compressed;
-      formatLabel = 'WebM 720p';
+    const compressed = await transcodeVideoTo720p(file, options.onProgress);
+    if (compressed && compressed.blob.size < originalBytes) {
+      finalBlob = compressed.blob;
+      formatLabel = compressed.label;
     }
   }
 
@@ -390,6 +412,10 @@ export async function optimizeVideoFile(
     originalBytes,
   });
   const savedPct = calcSavedPercent(originalBytes, saved.sizeBytes);
+  const storageSuffix =
+    saved.storage === 'cloud'
+      ? ' · Synced to cloud'
+      : ' · Local browser only (bind MEDIA_BUCKET R2 in Cloudflare so mobile visitors can play uploaded videos)';
 
   return {
     url: saved.url,
@@ -398,12 +424,12 @@ export async function optimizeVideoFile(
     optimizedBytes: saved.sizeBytes,
     savedPercent: savedPct,
     format: formatLabel,
-    persisted: isIdbUrl(saved.url),
+    persisted: saved.storage === 'cloud' || isIdbUrl(saved.url),
     sizeLabel: formatBytes(saved.sizeBytes),
     summary:
       savedPct > 0
-        ? `Compressed video ${formatBytes(originalBytes)} → ${formatBytes(saved.sizeBytes)} (${savedPct}% smaller · ${formatLabel}) + WebP poster generated`
-        : `Saved ${formatLabel} (${formatBytes(saved.sizeBytes)}) in binary media store${posterUrl ? ' + auto WebP poster' : ''}`,
+        ? `Compressed video ${formatBytes(originalBytes)} → ${formatBytes(saved.sizeBytes)} (${savedPct}% smaller · ${formatLabel}) + poster${storageSuffix}`
+        : `Saved ${formatLabel} (${formatBytes(saved.sizeBytes)})${posterUrl ? ' + auto poster' : ''}${storageSuffix}`,
   };
 }
 

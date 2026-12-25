@@ -23,7 +23,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
   const { theme } = settings;
 
   const [carouselIdx, setCarouselIdx] = useState(0);
-  const [heroMuted, setHeroMuted] = useState(homeHero.videoMuted);
+  // Always start muted so iOS Safari, Android Chrome, and Desktop browsers never block autoplay
+  const [heroMuted, setHeroMuted] = useState(true);
   const [filmModalOpen, setFilmModalOpen] = useState(false);
   const heroSectionRef = useRef<HTMLDivElement | null>(null);
   const heroBgRef = useRef<HTMLDivElement | null>(null);
@@ -33,8 +34,8 @@ export function HomePage({ onNavigate }: HomePageProps) {
     .sort((a, b) => a.order - b.order);
 
   useEffect(() => {
-    setHeroMuted(homeHero.videoMuted);
-  }, [homeHero.videoMuted]);
+    setHeroMuted(true);
+  }, [homeHero.videoUrl]);
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -121,7 +122,7 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 backgroundVideo={true}
                 autoPlay={true}
                 muted={heroMuted}
-                loop={homeHero.videoLoop}
+                loop={homeHero.videoLoop !== false}
                 className="w-full h-full object-cover"
                 fallbackTitle={homeHero.headline}
               />
@@ -145,6 +146,9 @@ export function HomePage({ onNavigate }: HomePageProps) {
                 mediaType={activeSlide.mediaType}
                 posterUrl={activeSlide.posterUrl}
                 backgroundVideo={activeSlide.mediaType === 'video'}
+                autoPlay={true}
+                muted={true}
+                loop={true}
                 className="w-full h-full object-cover transition-opacity duration-700"
                 fallbackTitle={activeSlide.title}
               />
@@ -375,6 +379,9 @@ function PillarCard({
                   alt={pillar.title}
                   mediaType={pillar.mediaType}
                   posterUrl={pillar.videoPosterUrl}
+                  autoPlay={true}
+                  muted={true}
+                  loop={true}
                   controls={isVideo}
                   className="w-full h-full object-cover"
                   fallbackTitle={pillar.eyebrow}
@@ -437,6 +444,9 @@ function PillarCard({
                   alt={pillar.title}
                   mediaType={pillar.mediaType}
                   posterUrl={pillar.videoPosterUrl}
+                  autoPlay={true}
+                  muted={true}
+                  loop={true}
                   controls={isVideo}
                   className="w-full h-full object-cover"
                   fallbackTitle={pillar.eyebrow}
@@ -485,6 +495,9 @@ function PillarCard({
               alt={pillar.title}
               mediaType={pillar.mediaType}
               posterUrl={pillar.videoPosterUrl}
+              autoPlay={true}
+              muted={true}
+              loop={true}
               controls={isVideo}
               className="w-full h-full object-cover"
               fallbackTitle={pillar.eyebrow}
@@ -551,6 +564,9 @@ function PillarCard({
                 alt={pillar.title}
                 mediaType={pillar.mediaType}
                 posterUrl={pillar.videoPosterUrl}
+                autoPlay={true}
+                muted={true}
+                loop={true}
                 controls={isVideo}
                 className="w-full h-full object-cover"
                 fallbackTitle={pillar.eyebrow}

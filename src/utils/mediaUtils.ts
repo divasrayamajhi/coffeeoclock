@@ -26,15 +26,14 @@ export function getVideoEmbedUrl(
   );
   if (ytMatch) {
     const id = ytMatch[1];
+    const shouldAuto = autoplay || background;
     const params = new URLSearchParams({
       rel: '0',
       modestbranding: '1',
       playsinline: '1',
-      ...(autoplay || background ? { autoplay: '1' } : {}),
-      ...(muted || background ? { mute: '1' } : {}),
-      ...(background
-        ? { controls: '0', loop: '1', playlist: id, iv_load_policy: '3', disablekb: '1' }
-        : {}),
+      ...(shouldAuto ? { autoplay: '1', loop: '1', playlist: id } : {}),
+      ...(muted || background || shouldAuto ? { mute: '1' } : {}),
+      ...(background ? { controls: '0', iv_load_policy: '3', disablekb: '1' } : {}),
     });
     return `https://www.youtube.com/embed/${id}?${params.toString()}`;
   }
@@ -43,10 +42,12 @@ export function getVideoEmbedUrl(
   const vimeoMatch = trimmed.match(/vimeo\.com\/(?:video\/)?(\d+)/);
   if (vimeoMatch) {
     const id = vimeoMatch[1];
+    const shouldAuto = autoplay || background;
     const params = new URLSearchParams({
-      ...(autoplay || background ? { autoplay: '1' } : {}),
-      ...(muted || background ? { muted: '1' } : {}),
-      ...(background ? { background: '1', loop: '1', byline: '0', title: '0' } : {}),
+      playsinline: '1',
+      ...(shouldAuto ? { autoplay: '1', loop: '1' } : {}),
+      ...(muted || background || shouldAuto ? { muted: '1' } : {}),
+      ...(background ? { background: '1', byline: '0', title: '0' } : {}),
     });
     return `https://player.vimeo.com/video/${id}?${params.toString()}`;
   }

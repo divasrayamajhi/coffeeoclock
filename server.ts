@@ -21,7 +21,7 @@ const SUBMISSIONS_FILE = path.resolve(DATA_DIR, 'submissions.json');
 const ADMIN_CRED_FILE = path.resolve(DATA_DIR, 'admin-auth.json');
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
-const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
+const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB
 const SAFE_KEY_REGEX = /^[a-zA-Z0-9._-]{3,120}$/;
 
 const ALLOWED_MEDIA_MIMES = new Set([
@@ -35,6 +35,9 @@ const ALLOWED_MEDIA_MIMES = new Set([
   'image/vnd.microsoft.icon',
   'video/mp4',
   'video/webm',
+  'video/quicktime',
+  'video/x-m4v',
+  'video/ogg',
   'application/pdf',
 ]);
 
@@ -188,6 +191,9 @@ function sanitizeExtension(mime: string, fileName?: string): string {
     'image/vnd.microsoft.icon': 'ico',
     'video/mp4': 'mp4',
     'video/webm': 'webm',
+    'video/quicktime': 'mov',
+    'video/x-m4v': 'm4v',
+    'video/ogg': 'ogv',
     'application/pdf': 'pdf',
   };
   if (mimeMap[mime]) return mimeMap[mime];
@@ -208,6 +214,9 @@ function mimeFromExtension(key: string): string {
     ico: 'image/x-icon',
     mp4: 'video/mp4',
     webm: 'video/webm',
+    mov: 'video/quicktime',
+    m4v: 'video/x-m4v',
+    ogv: 'video/ogg',
     pdf: 'application/pdf',
   };
   return (ext && map[ext]) || 'application/octet-stream';
@@ -218,17 +227,19 @@ async function startServer() {
   const app = express();
   app.set('trust proxy', 1);
 
-  // Baseline security headers on API responses
+  // Baseline security & strict anti-cache headers on API responses
   app.use('/api', (req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim();
     const origin = req.headers.origin;
     if (allowedOrigin && origin && origin === allowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
       res.setHeader('Vary', 'Origin');
       res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
     }
     if (req.method === 'OPTIONS') {
       res.status(204).end();
@@ -592,10 +603,14 @@ async function startServer() {
       res.status(404).json({ error: 'Media file not found.' });
       return;
     }
-    res.setHeader('Content-Type', mimeFromExtension(key));
+    const mime = mimeFromExtension(key);
+    res.setHeader('Content-Type', mime);
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    if (mime === 'image/svg+xml' || mime === 'application/octet-stream') {
+      res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    }
     res.sendFile(targetPath);
   });
 

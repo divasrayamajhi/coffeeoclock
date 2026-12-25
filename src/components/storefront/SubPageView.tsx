@@ -379,6 +379,9 @@ function PageHeroMedia({
           alt={activeSlide.title}
           mediaType={activeSlide.mediaType}
           posterUrl={activeSlide.posterUrl}
+          autoPlay={true}
+          muted={true}
+          loop={true}
           controls={activeSlide.mediaType === 'video'}
           className="w-full h-full object-cover"
         />
@@ -415,6 +418,9 @@ function PageHeroMedia({
       mediaType={page.heroMediaType === 'video' ? 'video' : 'image'}
       posterUrl={page.heroPosterUrl}
       backgroundVideo={backgroundVideo}
+      autoPlay={true}
+      muted={true}
+      loop={true}
       controls={page.heroMediaType === 'video' && !backgroundVideo}
       className="w-full h-full object-cover"
       fallbackTitle={page.title}
@@ -1087,16 +1093,21 @@ function SubPageGalleryBlock({
                 className="relative w-full aspect-[4/3] overflow-hidden bg-black/10 cursor-pointer text-left block"
               >
                 <MediaRenderer
-                  src={asset.type === 'video' ? asset.posterUrl || '' : asset.url}
+                  src={asset.url}
                   alt={asset.title}
-                  mediaType="image"
+                  mediaType={asset.type === 'video' ? 'video' : 'image'}
+                  posterUrl={asset.posterUrl}
+                  backgroundVideo={asset.type === 'video'}
+                  autoPlay={true}
+                  muted={true}
+                  loop={true}
                   className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
                   fallbackTitle={asset.title}
                 />
                 {asset.type === 'video' && (
-                  <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                    <span className="w-12 h-12 rounded-full bg-[#F6F6F3] text-[#131509] flex items-center justify-center">
-                      <Play className="w-5 h-5 ml-0.5" />
+                  <div className="absolute bottom-3 right-3 pointer-events-none z-20">
+                    <span className="w-8 h-8 rounded-full bg-[#131509]/70 text-[#F6F6F3] flex items-center justify-center backdrop-blur-xs">
+                      <Play className="w-3.5 h-3.5 ml-0.5" />
                     </span>
                   </div>
                 )}
@@ -1143,7 +1154,9 @@ function SubPageGalleryBlock({
                 alt={lightbox.title}
                 mediaType={lightbox.type === 'video' ? 'video' : 'image'}
                 posterUrl={lightbox.posterUrl}
-                autoPlay={lightbox.type === 'video'}
+                autoPlay={true}
+                muted={true}
+                loop={true}
                 controls={true}
                 className="w-full h-full object-contain"
               />

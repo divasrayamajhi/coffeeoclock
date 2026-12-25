@@ -44,6 +44,7 @@ interface CmsContextValue {
   storageWarning: string | null;
   clearStorageWarning: () => void;
   saveNow: () => Promise<boolean>;
+  refreshRemoteCms: (force?: boolean) => Promise<void>;
   refreshAuthStatus: () => Promise<AuthStatusResponse>;
   setupAdmin: (
     adminId: string,
@@ -161,6 +162,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const dirtyForServerRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const lastRemoteSyncAtRef = useRef<number>(0);
+  const syncStatusRef = useRef<SyncStatus>('idle');
+
+  useEffect(() => {
+    syncStatusRef.current = syncStatus;
+  }, [syncStatus]);
 
   const refreshAuthStatus = useCallback(async () => {
     const status = await fetchAuthStatus();
@@ -168,27 +175,61 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     return status;
   }, []);
 
-  // Hydrate storefront CMS data from Cloudflare KV / local backend on initial boot
-  useEffect(() => {
-    let active = true;
-    refreshAuthStatus();
+  const refreshRemoteCms = useCallback(async (force = false) => {
+    const isBusySaving = () => dirtyForServerRef.current || syncStatusRef.current === 'saving';
+    if (isBusySaving()) return;
+    const now = Date.now();
+    if (!force && now - lastRemoteSyncAtRef.current < 3000) return;
+    lastRemoteSyncAtRef.current = now;
 
-    fetchRemoteCms().then((res) => {
-      if (!active || !res.ok || !res.data) return;
-      isRemoteSyncRef.current = true;
-      setData((prev) => {
-        const merged = mergeCmsData({
-          ...res.data,
-          submissions: prev.submissions,
-        });
-        return merged;
+    const res = await fetchRemoteCms();
+    if (!res.ok || !res.data) return;
+    if (isBusySaving()) return;
+
+    isRemoteSyncRef.current = true;
+    setData((prev) => {
+      const merged = mergeCmsData({
+        ...res.data,
+        submissions: prev.submissions,
       });
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...merged, submissions: [] }));
+      } catch {
+        // Ignore storage quota errors during background remote cache refresh
+      }
+      return merged;
     });
+  }, []);
+
+  // Hydrate storefront CMS data from Cloudflare KV / local backend on boot & whenever mobile tab resumes
+  useEffect(() => {
+    void refreshAuthStatus();
+    void refreshRemoteCms(true);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshRemoteCms(true);
+      }
+    };
+
+    const onPageShow = () => {
+      void refreshRemoteCms(true);
+    };
+
+    const onFocus = () => {
+      void refreshRemoteCms(false);
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', onFocus);
 
     return () => {
-      active = false;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', onFocus);
     };
-  }, [refreshAuthStatus]);
+  }, [refreshAuthStatus, refreshRemoteCms]);
 
   // Fetch protected form submissions whenever an Admin signs in
   useEffect(() => {
@@ -774,6 +815,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         storageWarning,
         clearStorageWarning: () => setStorageWarning(null),
         saveNow,
+        refreshRemoteCms,
         refreshAuthStatus,
         setupAdmin,
         loginAdmin,

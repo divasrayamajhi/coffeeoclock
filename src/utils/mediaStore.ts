@@ -59,6 +59,15 @@ function notifyMediaUpdated(id: string) {
   }
 }
 
+function blobToDataUrl(blob: Blob): Promise<string | null> {
+  return new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+    reader.onerror = () => resolve(null);
+    reader.readAsDataURL(blob);
+  });
+}
+
 export async function saveBlobToMediaStore(
   blob: Blob,
   meta: {
@@ -76,6 +85,20 @@ export async function saveBlobToMediaStore(
         sizeBytes: uploaded.sizeBytes ?? blob.size,
         storage: 'cloud',
       };
+    }
+
+    // If R2 isn't bound yet, embed compact optimized images (<= 350 KB) directly as Data URLs
+    // so they persist inside Cloudflare KV and are immediately visible on mobile & all devices!
+    if (blob.type.startsWith('image/') && blob.size <= 350 * 1024) {
+      const dataUrl = await blobToDataUrl(blob);
+      if (dataUrl) {
+        return {
+          url: dataUrl,
+          id: `inline_${Date.now().toString(36)}`,
+          sizeBytes: blob.size,
+          storage: 'cloud',
+        };
+      }
     }
   }
 

@@ -27,8 +27,7 @@ interface R2PutOptions {
   customMetadata?: Record<string, string>;
 }
 
-interface R2ObjectBody {
-  body: ReadableStream;
+interface R2ObjectHead {
   size: number;
   httpEtag?: string;
   httpMetadata?: {
@@ -37,8 +36,17 @@ interface R2ObjectBody {
   };
 }
 
+interface R2ObjectBody extends R2ObjectHead {
+  body: ReadableStream;
+}
+
+interface R2GetOptions {
+  range?: { offset?: number; length?: number; suffix?: number };
+}
+
 interface R2Bucket {
-  get(key: string): Promise<R2ObjectBody | null>;
+  head(key: string): Promise<R2ObjectHead | null>;
+  get(key: string, options?: R2GetOptions): Promise<R2ObjectBody | null>;
   put(key: string, value: ArrayBuffer | ReadableStream | string, options?: R2PutOptions): Promise<unknown>;
   delete(key: string): Promise<void>;
 }
@@ -82,6 +90,12 @@ function hasBasicKvMethods(value: unknown): value is KVNamespace {
   return typeof candidate.get === 'function' && typeof candidate.put === 'function';
 }
 
+function hasBasicR2Methods(value: unknown): value is R2Bucket {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate.get === 'function' && typeof candidate.put === 'function';
+}
+
 function resolveKv(env: Env): KVNamespace | null {
   if (hasBasicKvMethods(env.CMS_KV)) return env.CMS_KV;
   if (hasBasicKvMethods(env.cms_kv)) return env.cms_kv;
@@ -94,9 +108,9 @@ function resolveKv(env: Env): KVNamespace | null {
 }
 
 function resolveBucket(env: Env): R2Bucket | null {
-  if (isR2Bucket(env.MEDIA_BUCKET)) return env.MEDIA_BUCKET;
-  if (isR2Bucket(env.media_bucket)) return env.media_bucket;
-  if (isR2Bucket(env.R2_BUCKET)) return env.R2_BUCKET;
+  if (hasBasicR2Methods(env.MEDIA_BUCKET)) return env.MEDIA_BUCKET;
+  if (hasBasicR2Methods(env.media_bucket)) return env.media_bucket;
+  if (hasBasicR2Methods(env.R2_BUCKET)) return env.R2_BUCKET;
   for (const [key, val] of Object.entries(env)) {
     if (key === 'ASSETS') continue;
     if (isR2Bucket(val)) return val;
@@ -129,7 +143,7 @@ const SUBMISSIONS_KEY = 'cms:submissions:v1';
 const ADMIN_CRED_KEY = 'cms:auth:admin_v1';
 const SIGNING_SECRET_KEY = 'cms:auth:signing_secret_v1';
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
-const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
+const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB
 const MAX_CMS_BYTES = 8 * 1024 * 1024; // 8 MB JSON guard
 const SAFE_KEY_REGEX = /^[a-zA-Z0-9._-]{3,120}$/;
 
@@ -144,6 +158,9 @@ const ALLOWED_MEDIA_MIMES = new Set([
   'image/vnd.microsoft.icon',
   'video/mp4',
   'video/webm',
+  'video/quicktime',
+  'video/x-m4v',
+  'video/ogg',
   'application/pdf',
 ]);
 
@@ -320,7 +337,11 @@ async function verifyToken(token: string, secret: string): Promise<TokenPayload 
 function buildHeaders(request: Request, env: Env, extra: Record<string, string> = {}): Headers {
   const headers = new Headers({
     'X-Content-Type-Options': 'nosniff',
-    'Cache-Control': 'no-store',
+    'Cache-Control': 'no-store, no-cache, must-revalidate, max-age=0',
+    'CDN-Cache-Control': 'no-store',
+    'Cloudflare-CDN-Cache-Control': 'no-store',
+    Pragma: 'no-cache',
+    Expires: '0',
     ...extra,
   });
 
@@ -330,7 +351,7 @@ function buildHeaders(request: Request, env: Env, extra: Record<string, string> 
     headers.set('Access-Control-Allow-Origin', allowedOrigin);
     headers.set('Vary', 'Origin');
     headers.set('Access-Control-Allow-Headers', 'Authorization, Content-Type');
-    headers.set('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+    headers.set('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
   }
   return headers;
 }
@@ -428,11 +449,42 @@ function sanitizeExtension(mime: string, fileName?: string): string {
     'image/vnd.microsoft.icon': 'ico',
     'video/mp4': 'mp4',
     'video/webm': 'webm',
+    'video/quicktime': 'mov',
+    'video/x-m4v': 'm4v',
+    'video/ogg': 'ogv',
     'application/pdf': 'pdf',
   };
   if (mimeMap[mime]) return mimeMap[mime];
   const ext = (fileName || '').split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
   return ext && ext.length <= 5 ? ext : 'bin';
+}
+
+function parseByteRange(
+  rangeHeader: string,
+  totalSize: number
+): { start: number; end: number } | 'unsatisfiable' | null {
+  const match = /^bytes=(\d*)-(\d*)$/i.exec(rangeHeader.trim());
+  if (!match) return null;
+  const [, startStr, endStr] = match;
+  if (!startStr && !endStr) return null;
+
+  let start: number;
+  let end: number;
+
+  if (!startStr) {
+    const suffix = Number.parseInt(endStr, 10);
+    if (!Number.isFinite(suffix) || suffix <= 0) return 'unsatisfiable';
+    start = Math.max(0, totalSize - suffix);
+    end = totalSize - 1;
+  } else {
+    start = Number.parseInt(startStr, 10);
+    end = endStr ? Number.parseInt(endStr, 10) : totalSize - 1;
+    if (!Number.isFinite(start) || !Number.isFinite(end)) return 'unsatisfiable';
+    end = Math.min(end, totalSize - 1);
+  }
+
+  if (start < 0 || start >= totalSize || end < start) return 'unsatisfiable';
+  return { start, end };
 }
 
 export async function onRequest(context: PagesContext): Promise<Response> {
@@ -956,10 +1008,58 @@ async function handleApiRequest(context: PagesContext): Promise<Response> {
       return jsonResponse(request, env, { ok: true });
     }
 
-    if (method === 'GET') {
+    if (method === 'GET' || method === 'HEAD') {
       if (!bucket) {
         return jsonResponse(request, env, { error: 'Media storage unavailable.' }, 404);
       }
+
+      const rangeHeader = request.headers.get('Range');
+
+      // Support HEAD and RFC 7233 HTTP 206 Byte-Range streaming (required by iOS Safari for video autoplay!)
+      if (method === 'HEAD' || rangeHeader) {
+        const meta = typeof bucket.head === 'function' ? await bucket.head(key) : null;
+        if (!meta) {
+          return jsonResponse(request, env, { error: 'Media file not found.' }, 404);
+        }
+
+        const contentType = meta.httpMetadata?.contentType || 'application/octet-stream';
+        const baseHeaders = new Headers({
+          'Content-Type': contentType,
+          'Cache-Control': meta.httpMetadata?.cacheControl || 'public, max-age=31536000, immutable',
+          'Accept-Ranges': 'bytes',
+          'X-Content-Type-Options': 'nosniff',
+        });
+        if (meta.httpEtag) baseHeaders.set('ETag', meta.httpEtag);
+        if (contentType === 'image/svg+xml' || contentType === 'application/octet-stream') {
+          baseHeaders.set('Content-Security-Policy', "default-src 'none'; sandbox");
+        }
+
+        if (method === 'HEAD') {
+          baseHeaders.set('Content-Length', String(meta.size));
+          return new Response(null, { status: 200, headers: baseHeaders });
+        }
+
+        if (rangeHeader) {
+          const parsed = parseByteRange(rangeHeader, meta.size);
+          if (parsed === 'unsatisfiable') {
+            baseHeaders.set('Content-Range', `bytes */${meta.size}`);
+            return new Response(null, { status: 416, headers: baseHeaders });
+          }
+          if (parsed) {
+            const length = parsed.end - parsed.start + 1;
+            const rangedObj = await bucket.get(key, {
+              range: { offset: parsed.start, length },
+            });
+            if (!rangedObj) {
+              return jsonResponse(request, env, { error: 'Media file not found.' }, 404);
+            }
+            baseHeaders.set('Content-Range', `bytes ${parsed.start}-${parsed.end}/${meta.size}`);
+            baseHeaders.set('Content-Length', String(length));
+            return new Response(rangedObj.body, { status: 206, headers: baseHeaders });
+          }
+        }
+      }
+
       const obj = await bucket.get(key);
       if (!obj) {
         return jsonResponse(request, env, { error: 'Media file not found.' }, 404);
@@ -968,10 +1068,14 @@ async function handleApiRequest(context: PagesContext): Promise<Response> {
       const headers = new Headers({
         'Content-Type': contentType,
         'Cache-Control': obj.httpMetadata?.cacheControl || 'public, max-age=31536000, immutable',
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(obj.size),
         'X-Content-Type-Options': 'nosniff',
-        'Content-Security-Policy': "default-src 'none'; sandbox",
       });
       if (obj.httpEtag) headers.set('ETag', obj.httpEtag);
+      if (contentType === 'image/svg+xml' || contentType === 'application/octet-stream') {
+        headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
+      }
       return new Response(obj.body, { status: 200, headers });
     }
   }
