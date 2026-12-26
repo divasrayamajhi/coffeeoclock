@@ -107,17 +107,56 @@ function resolveKv(env: Env): KVNamespace | null {
   return null;
 }
 
-function resolveBucket(env: Env): R2Bucket | null {
-  if (hasBasicR2Methods(env.MEDIA_BUCKET)) return env.MEDIA_BUCKET;
-  if (hasBasicR2Methods(env.media_bucket)) return env.media_bucket;
-  if (hasBasicR2Methods(env.R2_BUCKET)) return env.R2_BUCKET;
-  for (const [key, val] of Object.entries(env)) {
-    if (key === 'ASSETS') continue;
-    if (isR2Bucket(val)) return val;
-  }
-  return null;
-}
+export async function onRequestPost({ request, env }) {
+  try {
+    if (!env.MEDIA_DB) {
+      return Response.json(
+        { error: "MEDIA_DB binding is missing in Cloudflare Pages Settings -> Bindings." },
+        { status: 500 }
+      );
+    }
 
+    const formData = await request.formData();
+    const file = formData.get("file"); // match the key your frontend appends
+
+    if (!file || typeof file === "string") {
+      return Response.json({ error: "No file provided" }, { status: 400 });
+    }
+
+    // Keep files under ~1.5 MB for D1 + free Worker CPU/memory limits
+    const maxBytes = 1.5 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      return Response.json(
+        { error: "File too large. Compress images under 1.5 MB before uploading." },
+        { status: 413 }
+      );
+    }
+
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = "";
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+    }
+    const base64 = btoa(binary);
+
+    const id = crypto.randomUUID();
+    const mimeType = file.type || "application/octet-stream";
+
+    await env.MEDIA_DB.prepare(
+      "INSERT INTO media (id, mime_type, data, created_at) VALUES (?, ?, ?, ?)"
+    )
+      .bind(id, mimeType, base64, Date.now())
+      .run();
+
+    return Response.json({
+      id,
+      url: `/api/media/${id}`,
+    });
+  } catch (err) {
+    return Response.json({ error: err.message || "Upload failed" }, { status: 500 });
+  }
+}
 interface PagesContext {
   request: Request;
   env: Env;
