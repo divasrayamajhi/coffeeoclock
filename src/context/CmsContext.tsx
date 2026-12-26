@@ -51,7 +51,12 @@ interface CmsContextValue {
   storageWarning: string | null;
   clearStorageWarning: () => void;
   saveNow: () => Promise<boolean>;
-  syncLocalMediaToCloud: () => Promise<{ migrated: number; failed: number }>;
+  syncLocalMediaToCloud: () => Promise<{
+    migrated: number;
+    failed: number;
+    missingLocal: number;
+    lastError?: string;
+  }>;
   refreshRemoteCms: (force?: boolean) => Promise<void>;
   refreshAuthStatus: () => Promise<AuthStatusResponse>;
   setupAdmin: (
@@ -904,35 +909,49 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   const syncLocalMediaToCloud = useCallback(async (): Promise<{
     migrated: number;
     failed: number;
+    missingLocal: number;
+    lastError?: string;
   }> => {
-    if (!isAdminAuthed) return { migrated: 0, failed: 0 };
+    if (!isAdminAuthed) return { migrated: 0, failed: 0, missingLocal: 0 };
     const found = new Set<string>();
     collectLocalMediaUrls(dataRef.current, found);
-    if (found.size === 0) return { migrated: 0, failed: 0 };
+    if (found.size === 0) return { migrated: 0, failed: 0, missingLocal: 0 };
 
     const replacements = new Map<string, string>();
     let migrated = 0;
     let failed = 0;
+    let missingLocal = 0;
+    let lastError: string | undefined;
 
     for (const localUrl of found) {
       if (!isIdbUrl(localUrl)) {
         failed += 1;
+        missingLocal += 1;
+        lastError = 'Temporary session URL expired; please re-upload the file.';
         continue;
       }
       const record = await readBlobFromIdbUrl(localUrl);
       if (!record?.blob) {
         failed += 1;
+        missingLocal += 1;
+        lastError = 'File was saved in a different browser or cleared from cache; please re-upload it.';
         continue;
       }
-      const saved = await saveBlobToMediaStore(record.blob, {
-        fileName: record.fileName,
-        originalBytes: record.blob.size,
-      });
-      if (saved.storage === 'cloud' && saved.url && !isIdbUrl(saved.url)) {
-        replacements.set(localUrl, saved.url);
-        migrated += 1;
-      } else {
+      try {
+        const saved = await saveBlobToMediaStore(record.blob, {
+          fileName: record.fileName,
+          originalBytes: record.blob.size,
+        });
+        if (saved.storage === 'cloud' && saved.url && !isIdbUrl(saved.url)) {
+          replacements.set(localUrl, saved.url);
+          migrated += 1;
+        } else {
+          failed += 1;
+          lastError = saved.uploadError || 'Could not upload file to cloud storage.';
+        }
+      } catch (err) {
         failed += 1;
+        lastError = err instanceof Error ? err.message : 'File upload failed.';
       }
     }
 
@@ -950,7 +969,7 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       await saveNow();
     }
 
-    return { migrated, failed };
+    return { migrated, failed, missingLocal, lastError };
   }, [isAdminAuthed, saveNow]);
 
   return (

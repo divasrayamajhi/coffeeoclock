@@ -85,11 +85,12 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
       setMigrationNote(`Synced ${res.migrated} media file(s) to cloud storage.`);
     } else if (res.migrated > 0 && res.failed > 0) {
       setMigrationNote(
-        `Synced ${res.migrated} file(s); ${res.failed} could not upload (ensure MEDIA_BUCKET R2 binding is connected in Cloudflare Pages).`
+        `Synced ${res.migrated} file(s); ${res.failed} failed (${res.lastError || 'max 25 MB per file'}).`
       );
     } else {
       setMigrationNote(
-        'Could not upload local files to cloud. Check that MEDIA_BUCKET (R2) is bound in Cloudflare Pages Settings -> Bindings, or re-upload the media.'
+        res.lastError ||
+          'Could not upload local files to cloud. Re-upload the file (max 25 MB) after deploying.'
       );
     }
   };
@@ -155,10 +156,10 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
   const activeNav = navItems.find((n) => n.id === activeTab) || navItems[0];
 
   return (
-    <div className="min-h-screen bg-[#F5F4F0] text-[#171412] flex flex-col lg:flex-row">
-      {/* Sidebar */}
-      <aside className="w-full lg:w-64 bg-[#12100E] text-[#ECE7DF] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-white/10">
-        <div className="px-5 h-16 flex items-center justify-between border-b border-white/10">
+    <div className="min-h-screen bg-[#F5F4F0] text-[#171412] flex flex-col lg:block">
+      {/* Fixed Sidebar (desktop) / Compact Top Bar (mobile) */}
+      <aside className="w-full lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:h-screen lg:z-40 bg-[#12100E] text-[#ECE7DF] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-white/10 lg:overflow-hidden">
+        <div className="px-5 h-14 flex items-center justify-between border-b border-white/10 shrink-0">
           <span className="font-editorial text-xl font-semibold text-white truncate">
             {data.settings.brandName}
           </span>
@@ -167,7 +168,7 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
 
         <nav
           aria-label="CMS Navigation"
-          className="p-3 flex lg:flex-col gap-1 overflow-x-auto lg:overflow-x-visible flex-1"
+          className="p-2.5 flex lg:flex-col gap-0.5 overflow-x-auto lg:overflow-x-visible lg:overflow-y-hidden flex-1"
         >
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -176,7 +177,7 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center justify-between gap-3 px-3 py-2.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-white/12 text-white'
                     : 'text-[#B5AAA0] hover:bg-white/5 hover:text-white'
@@ -196,9 +197,9 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
           })}
         </nav>
 
-        <div className="hidden lg:flex flex-col gap-1 p-3 border-t border-white/10">
+        <div className="hidden lg:flex flex-col gap-0.5 p-2.5 border-t border-white/10 shrink-0">
           {adminId && (
-            <div className="px-3 py-1.5 text-[11px] text-[#A89F95] truncate">
+            <div className="px-3 py-1 text-[11px] text-[#A89F95] truncate">
               Signed in as <span className="text-white font-mono">{adminId}</span>
             </div>
           )}
@@ -225,7 +226,7 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
       </aside>
 
       {/* Workspace */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 lg:pl-64 min-h-screen">
         <header className="h-16 bg-white border-b border-[#E6E2DA] px-4 sm:px-6 flex items-center justify-between gap-3 sticky top-0 z-30">
           <div className="flex items-center gap-2 text-xs text-[#6B635B] min-w-0">
             <span className="hidden sm:inline">Admin CMS</span>

@@ -68,14 +68,28 @@ function blobToDataUrl(blob: Blob): Promise<string | null> {
   });
 }
 
+export const MAX_MEDIA_UPLOAD_BYTES = 25 * 1024 * 1024; // 25 MB hard cap
+
 export async function saveBlobToMediaStore(
   blob: Blob,
   meta: {
     fileName?: string;
     originalBytes?: number;
   } = {}
-): Promise<{ url: string; id: string; sizeBytes: number; storage?: 'cloud' | 'local' }> {
-  // Prefer uploading directly to Cloudflare R2 / backend /api/media when signed in as Admin
+): Promise<{
+  url: string;
+  id: string;
+  sizeBytes: number;
+  storage?: 'cloud' | 'local';
+  uploadError?: string;
+}> {
+  if (blob.size > MAX_MEDIA_UPLOAD_BYTES) {
+    throw new Error('File exceeds the 25 MB maximum upload limit.');
+  }
+
+  let uploadError: string | undefined;
+
+  // Prefer uploading directly to Cloudflare (/api/media -> R2 or KV binary fallback) when signed in as Admin
   if (getAuthToken()) {
     const uploaded = await uploadMediaToBackend(blob, meta.fileName || 'upload');
     if (uploaded.ok && uploaded.url) {
@@ -86,9 +100,9 @@ export async function saveBlobToMediaStore(
         storage: 'cloud',
       };
     }
+    uploadError = uploaded.error || 'Cloud media upload failed.';
 
-    // If R2 isn't bound yet, embed compact optimized images (<= 350 KB) directly as Data URLs
-    // so they persist inside Cloudflare KV and are immediately visible on mobile & all devices!
+    // Compact optimized images (<= 350 KB) can also be embedded cleanly as Data URLs if /api/media failed
     if (blob.type.startsWith('image/') && blob.size <= 350 * 1024) {
       const dataUrl = await blobToDataUrl(blob);
       if (dataUrl) {
@@ -100,6 +114,8 @@ export async function saveBlobToMediaStore(
         };
       }
     }
+  } else {
+    uploadError = 'Admin sign-in required to upload to cloud storage.';
   }
 
   const id = `m_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
@@ -127,10 +143,10 @@ export async function saveBlobToMediaStore(
       tx.onerror = () => reject(tx.error || new Error('Failed to save media blob'));
     });
     notifyMediaUpdated(id);
-    return { url, id, sizeBytes: blob.size, storage: 'local' };
+    return { url, id, sizeBytes: blob.size, storage: 'local', uploadError };
   } catch {
     // Fallback to direct session object URL if IndexedDB is blocked (e.g., private browsing)
-    return { url: objectUrl, id, sizeBytes: blob.size, storage: 'local' };
+    return { url: objectUrl, id, sizeBytes: blob.size, storage: 'local', uploadError };
   }
 }
 

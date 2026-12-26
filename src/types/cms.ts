@@ -167,6 +167,7 @@ export type PageBlockType =
   | 'events-grid'
   | 'carousel'
   | 'media-gallery'
+  | 'pdf-viewer'
   | 'form-embed';
 
 export interface PageBlock {
@@ -188,6 +189,8 @@ export interface PageBlock {
   galleryTopic?: 'all' | MediaAsset['category'];
   // For carousel block
   slides?: HeroSlide[];
+  // For pdf-viewer block (view-only, non-downloadable)
+  pdfDocuments?: EventPdfDocument[];
 }
 
 export interface CmsPage {

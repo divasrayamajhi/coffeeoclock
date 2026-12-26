@@ -19,6 +19,7 @@ import { CmsPage, MediaAsset, PageBlock } from '../../types/cms';
 import { formatNpr } from '../../utils/mediaUtils';
 import { MediaRenderer } from '../MediaRenderer';
 import { ParallaxFrame, ScrollReveal } from '../ScrollMotion';
+import { ViewOnlyPdfViewer } from '../ViewOnlyPdfViewer';
 import { CmsFormEmbed } from './CmsFormEmbed';
 
 interface SubPageViewProps {
@@ -928,6 +929,17 @@ function PageBlockRenderer({
     );
   }
 
+  if (block.type === 'pdf-viewer') {
+    return (
+      <SubPagePdfViewerBlock
+        block={block}
+        panelCls={panelCls}
+        panelStyle={panelStyle}
+        isDark={isDark}
+      />
+    );
+  }
+
   if (block.type === 'form-embed') {
     return (
       <CmsFormEmbed
@@ -942,6 +954,108 @@ function PageBlockRenderer({
   }
 
   return null;
+}
+
+function SubPagePdfViewerBlock({
+  block,
+  panelCls,
+  panelStyle,
+  isDark,
+}: {
+  block: PageBlock;
+  panelCls: string;
+  panelStyle: React.CSSProperties;
+  isDark: boolean;
+}) {
+  const { data } = useCms();
+  const { theme } = data.settings;
+  const docs = (block.pdfDocuments || []).filter((d) => Boolean(d.fileUrl?.trim()));
+  const [activeDocId, setActiveDocId] = useState<string>(docs[0]?.id || '');
+
+  useEffect(() => {
+    if (docs.length > 0 && !docs.some((d) => d.id === activeDocId)) {
+      setActiveDocId(docs[0].id);
+    }
+  }, [docs, activeDocId]);
+
+  const activeDoc = docs.find((d) => d.id === activeDocId) || docs[0];
+  const accentColor = isDark ? '#B7D8C9' : theme.accentColor;
+  const mutedColor = isDark ? 'rgba(255,255,255,0.7)' : theme.mutedTextColor;
+
+  return (
+    <section className={panelCls} style={panelStyle}>
+      <ScrollReveal>
+        <div className="max-w-2xl mb-8">
+          {block.eyebrow && (
+            <p
+              className="text-xs font-medium tracking-[0.14em] mb-3"
+              style={{ color: accentColor }}
+            >
+              {block.eyebrow}
+            </p>
+          )}
+          <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
+            {block.heading}
+          </h2>
+          {block.body && (
+            <p className="mt-4 text-sm lg:text-base leading-relaxed" style={{ color: mutedColor }}>
+              {block.body}
+            </p>
+          )}
+        </div>
+
+        {docs.length === 0 ? (
+          <p className="text-sm" style={{ color: mutedColor }}>
+            No PDF document attached yet. Upload a PDF inside Admin CMS → Pages &amp; Layouts.
+          </p>
+        ) : (
+          <div className="space-y-5">
+            {docs.length > 1 && (
+              <div className="flex flex-wrap gap-2">
+                {docs.map((doc) => {
+                  const selected = doc.id === activeDoc?.id;
+                  return (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      onClick={() => setActiveDocId(doc.id)}
+                      className={`inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-full border transition-colors cursor-pointer ${
+                        selected
+                          ? 'text-white border-transparent'
+                          : isDark
+                          ? 'border-white/20 text-white/80 hover:border-white/50'
+                          : 'border-black/15 text-black/80 hover:border-black/40'
+                      }`}
+                      style={selected ? { backgroundColor: theme.accentColor } : undefined}
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>{doc.title || doc.fileName}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {activeDoc && (
+              <div className="space-y-3">
+                {activeDoc.description && (
+                  <p className="text-xs sm:text-sm leading-relaxed" style={{ color: mutedColor }}>
+                    {activeDoc.description}
+                  </p>
+                )}
+                <ViewOnlyPdfViewer
+                  fileUrl={activeDoc.fileUrl}
+                  title={activeDoc.title || activeDoc.fileName}
+                  accentColor={accentColor}
+                  isDark={isDark}
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </ScrollReveal>
+    </section>
+  );
 }
 
 function SubPageCarouselBlock({

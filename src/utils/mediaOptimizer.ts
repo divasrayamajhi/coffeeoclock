@@ -1,4 +1,4 @@
-import { isIdbUrl, saveBlobToMediaStore } from './mediaStore';
+import { isIdbUrl, MAX_MEDIA_UPLOAD_BYTES, saveBlobToMediaStore } from './mediaStore';
 
 export type ImageOptimizationPreset = 'hero' | 'card' | 'logo' | 'cursor' | 'background';
 
@@ -75,6 +75,9 @@ export async function optimizeImageFile(
   preset: ImageOptimizationPreset = 'card'
 ): Promise<MediaOptimizationResult> {
   const originalBytes = file.size;
+  if (originalBytes > MAX_MEDIA_UPLOAD_BYTES) {
+    throw new Error(`Image is ${formatBytes(originalBytes)}. Maximum upload size is 25 MB.`);
+  }
   const config = PRESET_CONFIG[preset];
 
   // Keep SVG vector crisp; trim redundant whitespace if possible
@@ -171,6 +174,10 @@ export async function optimizeImageFile(
       originalBytes,
     });
     const savedPct = calcSavedPercent(originalBytes, saved.sizeBytes);
+    const cloudSuffix =
+      saved.storage === 'cloud'
+        ? ' · Synced to cloud'
+        : ` · Local only (${saved.uploadError || 'could not upload to cloud'})`;
 
     return {
       url: saved.url,
@@ -180,12 +187,12 @@ export async function optimizeImageFile(
       format: formatLabel,
       width,
       height,
-      persisted: isIdbUrl(saved.url),
+      persisted: saved.storage === 'cloud' || isIdbUrl(saved.url),
       sizeLabel: formatBytes(saved.sizeBytes),
       summary:
         savedPct > 0
-          ? `Compressed ${formatBytes(originalBytes)} → ${formatBytes(saved.sizeBytes)} (${savedPct}% smaller · ${formatLabel} ${width}×${height})`
-          : `Optimized ${formatBytes(saved.sizeBytes)} (${formatLabel} ${width}×${height})`,
+          ? `Compressed ${formatBytes(originalBytes)} → ${formatBytes(saved.sizeBytes)} (${savedPct}% smaller · ${formatLabel} ${width}×${height})${cloudSuffix}`
+          : `Optimized ${formatBytes(saved.sizeBytes)} (${formatLabel} ${width}×${height})${cloudSuffix}`,
     };
   } finally {
     cleanup();
@@ -394,6 +401,9 @@ export async function optimizeVideoFile(
   options: { compress?: boolean; onProgress?: (pct: number) => void } = {}
 ): Promise<MediaOptimizationResult> {
   const originalBytes = file.size;
+  if (originalBytes > MAX_MEDIA_UPLOAD_BYTES && !options.compress) {
+    throw new Error(`Video is ${formatBytes(originalBytes)}. Maximum upload size is 25 MB.`);
+  }
   const posterUrl = await extractVideoPoster(file);
 
   let finalBlob: Blob = file;
@@ -407,6 +417,10 @@ export async function optimizeVideoFile(
     }
   }
 
+  if (finalBlob.size > MAX_MEDIA_UPLOAD_BYTES) {
+    throw new Error(`Video is ${formatBytes(finalBlob.size)}. Maximum upload size is 25 MB.`);
+  }
+
   const saved = await saveBlobToMediaStore(finalBlob, {
     fileName: file.name,
     originalBytes,
@@ -415,7 +429,7 @@ export async function optimizeVideoFile(
   const storageSuffix =
     saved.storage === 'cloud'
       ? ' · Synced to cloud'
-      : ' · Local browser only (bind MEDIA_BUCKET R2 in Cloudflare so mobile visitors can play uploaded videos)';
+      : ` · Local browser only (${saved.uploadError || 'cloud upload failed'})`;
 
   return {
     url: saved.url,
@@ -434,11 +448,13 @@ export async function optimizeVideoFile(
 }
 
 /**
- * Persists uploaded PDF files directly in IndexedDB binary storage (`idb://...`),
- * avoiding base64 inflation and lifting the old 2MB localStorage cap.
+ * Uploads PDF files (up to 25 MB) directly to cloud storage (/api/media) so visitors on all devices can view them.
  */
 export async function optimizePdfFile(file: File): Promise<MediaOptimizationResult> {
   const originalBytes = file.size;
+  if (originalBytes > MAX_MEDIA_UPLOAD_BYTES) {
+    throw new Error(`PDF is ${formatBytes(originalBytes)}. Maximum upload size is 25 MB.`);
+  }
   const pdfBlob =
     file.type === 'application/pdf'
       ? file
@@ -449,14 +465,19 @@ export async function optimizePdfFile(file: File): Promise<MediaOptimizationResu
     originalBytes,
   });
 
+  const storageSuffix =
+    saved.storage === 'cloud'
+      ? ' · Synced to cloud'
+      : ` · Local browser only (${saved.uploadError || 'cloud upload failed'})`;
+
   return {
     url: saved.url,
     originalBytes,
     optimizedBytes: saved.sizeBytes,
     savedPercent: 0,
     format: 'PDF',
-    persisted: isIdbUrl(saved.url),
+    persisted: saved.storage === 'cloud' || isIdbUrl(saved.url),
     sizeLabel: formatBytes(saved.sizeBytes),
-    summary: `Stored PDF (${formatBytes(saved.sizeBytes)}) in persistent binary media store`,
+    summary: `Uploaded PDF (${formatBytes(saved.sizeBytes)})${storageSuffix}`,
   };
 }

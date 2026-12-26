@@ -66,8 +66,10 @@ export function MediaLibraryManager() {
         setEditing({ ...editing, url: res.url });
         setUploadNote(res.summary);
       }
-    } catch {
-      setUploadNote('Unable to optimize selected file.');
+    } catch (err) {
+      setUploadNote(
+        err instanceof Error ? err.message : 'Unable to optimize selected file (max 25 MB).'
+      );
     } finally {
       setUploadBusy(null);
     }

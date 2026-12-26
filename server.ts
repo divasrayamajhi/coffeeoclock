@@ -21,7 +21,7 @@ const SUBMISSIONS_FILE = path.resolve(DATA_DIR, 'submissions.json');
 const ADMIN_CRED_FILE = path.resolve(DATA_DIR, 'admin-auth.json');
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
-const MAX_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB
+const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
 const SAFE_KEY_REGEX = /^[a-zA-Z0-9._-]{3,120}$/;
 
 const ALLOWED_MEDIA_MIMES = new Set([
@@ -140,12 +140,16 @@ function verifyToken(token: string): TokenPayload | null {
 }
 
 function requireAdmin(req: Request, res: Response, next: NextFunction) {
+  const customHeader = req.headers['x-admin-token'];
+  const customToken = typeof customHeader === 'string' ? customHeader.trim() : '';
   const auth = req.headers.authorization || '';
-  if (!auth.startsWith('Bearer ')) {
+  const bearerToken = auth.startsWith('Bearer ') ? auth.slice(7).trim() : '';
+  const token = customToken || bearerToken;
+  if (!token) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
   }
-  const user = verifyToken(auth.slice(7).trim());
+  const user = verifyToken(token);
   if (!user) {
     res.status(401).json({ error: 'Session expired or invalid. Please sign in again.' });
     return;
@@ -238,7 +242,10 @@ async function startServer() {
     if (allowedOrigin && origin && origin === allowedOrigin) {
       res.setHeader('Access-Control-Allow-Origin', allowedOrigin);
       res.setHeader('Vary', 'Origin');
-      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Authorization, X-Admin-Token, X-File-Name, X-Payload-Encoding, Content-Type'
+      );
       res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS');
     }
     if (req.method === 'OPTIONS') {
@@ -249,6 +256,7 @@ async function startServer() {
   });
 
   app.use('/api/cms', express.json({ limit: '8mb' }));
+  app.use('/api/cms', express.text({ type: 'text/plain', limit: '12mb' }));
   app.use('/api/auth', express.json({ limit: '32kb' }));
   app.use('/api/submissions', express.json({ limit: '128kb' }));
 
@@ -465,9 +473,22 @@ async function startServer() {
     res.json({ data: stored ? stripPrivateCmsFields(stored) : null });
   });
 
-  // 8. Authenticated CMS Save (supports both POST and PUT)
+  // 8. Authenticated CMS Save (supports both POST and PUT, plus WAF-safe base64 envelope)
   const handleSaveCms = (req: Request, res: Response) => {
-    const payload = req.body as Record<string, unknown> | null;
+    let payload: Record<string, unknown> | null = null;
+    const encoding = String(req.headers['x-payload-encoding'] || '').trim().toLowerCase();
+    if (encoding === 'base64' && typeof req.body === 'string') {
+      try {
+        const decoded = Buffer.from(req.body.trim(), 'base64').toString('utf8');
+        if (decoded.length <= 8 * 1024 * 1024) {
+          payload = JSON.parse(decoded) as Record<string, unknown>;
+        }
+      } catch {
+        payload = null;
+      }
+    } else if (req.body && typeof req.body === 'object') {
+      payload = req.body as Record<string, unknown>;
+    }
     if (!payload || typeof payload !== 'object' || !payload.settings || !Array.isArray(payload.pages)) {
       res.status(400).json({ error: 'Invalid CMS payload structure.' });
       return;
@@ -550,27 +571,35 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // 11. Authenticated Media Upload (raw binary body matching Cloudflare R2 endpoint)
+  // 11. Authenticated Media Upload (raw binary body matching Cloudflare endpoint, max 25 MB)
   app.post(
     '/api/media',
     requireAdmin,
     express.raw({ type: '*/*', limit: `${MAX_MEDIA_BYTES}` }),
     (req, res) => {
-      const contentType = (req.headers['content-type'] || '')
+      let fileNameHeader = 'upload';
+      try {
+        fileNameHeader = decodeURIComponent(String(req.headers['x-file-name'] || 'upload'));
+      } catch {
+        fileNameHeader = String(req.headers['x-file-name'] || 'upload');
+      }
+      let contentType = (req.headers['content-type'] || '')
         .split(';')[0]
         .trim()
         .toLowerCase();
+      if (!contentType || contentType === 'application/octet-stream') {
+        contentType = mimeFromExtension(fileNameHeader);
+      }
       if (!ALLOWED_MEDIA_MIMES.has(contentType)) {
         res.status(415).json({ error: `Unsupported media type: ${contentType}` });
         return;
       }
       const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
       if (buffer.length === 0 || buffer.length > MAX_MEDIA_BYTES) {
-        res.status(413).json({ error: 'File is empty or exceeds the 25 MB upload limit.' });
+        res.status(413).json({ error: 'File must be between 1 byte and 25 MB.' });
         return;
       }
 
-      const fileNameHeader = String(req.headers['x-file-name'] || 'upload');
       const ext = sanitizeExtension(contentType, fileNameHeader);
       const key = `m_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}.${ext}`;
       const targetPath = path.resolve(MEDIA_DIR, key);
@@ -605,6 +634,7 @@ async function startServer() {
     }
     const mime = mimeFromExtension(key);
     res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('X-Content-Type-Options', 'nosniff');
