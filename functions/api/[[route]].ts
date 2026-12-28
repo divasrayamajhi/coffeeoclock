@@ -148,16 +148,30 @@ const ADMIN_CRED_KEY = 'cms:auth:admin_v1';
 const SIGNING_SECRET_KEY = 'cms:auth:signing_secret_v1';
 const KV_MEDIA_BIN_PREFIX = 'media:bin:';
 const KV_MEDIA_META_PREFIX = 'media:meta:';
+const KV_ATT_BIN_PREFIX = 'subatt:bin:';
+const KV_ATT_META_PREFIX = 'subatt:meta:';
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB (matches Cloudflare KV & Pages limit)
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per registration attachment
 const MAX_CMS_BYTES = 8 * 1024 * 1024; // 8 MB JSON guard
 const SAFE_KEY_REGEX = /^[a-zA-Z0-9._-]{3,120}$/;
+const SAFE_ATTACHMENT_URL_REGEX = /^\/api\/submissions\/attachment\/(att_[a-zA-Z0-9._-]{6,90})$/;
 
 interface KvMediaMeta {
   contentType: string;
   size: number;
   originalName: string;
   etag: string;
+}
+
+interface StoredSubmissionAttachment {
+  id: string;
+  fieldName: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
 }
 
 const ALLOWED_MEDIA_MIMES = new Set([
@@ -177,10 +191,21 @@ const ALLOWED_MEDIA_MIMES = new Set([
   'application/pdf',
 ]);
 
+const ALLOWED_ATTACHMENT_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+
 // Cached secret per isolate (persisted in KV when AUTH_SECRET env var isn't set so all Edge isolates match)
 let cachedAuthSecret: string | null = null;
-// Simple in-isolate login throttle (IP -> { count, resetAt })
+// Simple in-isolate login & upload throttles (IP -> { count, resetAt })
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const attachmentUploads = new Map<string, { count: number; resetAt: number }>();
 
 async function getAuthSecret(env: Env): Promise<string> {
   const configured = env.AUTH_SECRET?.trim();
@@ -466,6 +491,50 @@ function stripPrivateCmsFields(cms: Record<string, unknown>): Record<string, unk
   return clone;
 }
 
+function checkAttachmentThrottle(ip: string): { allowed: boolean; retryAfterSec?: number } {
+  const now = Date.now();
+  const entry = attachmentUploads.get(ip);
+  if (!entry || now > entry.resetAt) {
+    attachmentUploads.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return { allowed: true };
+  }
+  if (entry.count >= 20) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  entry.count += 1;
+  return { allowed: true };
+}
+
+function sanitizeDownloadName(name: string): string {
+  const base = name.replace(/[/\\]/g, '_').replace(/[^a-zA-Z0-9._ -]/g, '_').trim();
+  return (base || 'attachment').slice(0, 120);
+}
+
+function sanitizeSubmissionAttachments(raw: unknown): StoredSubmissionAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StoredSubmissionAttachment[] = [];
+  for (const item of raw) {
+    if (out.length >= 5) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const url = typeof rec.url === 'string' ? rec.url.trim() : '';
+    if (!SAFE_ATTACHMENT_URL_REGEX.test(url)) continue;
+    out.push({
+      id:
+        typeof rec.id === 'string' && /^[a-zA-Z0-9_-]{3,64}$/.test(rec.id)
+          ? rec.id
+          : `att_${out.length + 1}`,
+      fieldName: String(rec.fieldName || 'attachment').slice(0, 80),
+      label: String(rec.label || 'Attachment').slice(0, 120),
+      fileName: sanitizeDownloadName(String(rec.fileName || 'attachment')),
+      mimeType: String(rec.mimeType || 'application/octet-stream').slice(0, 100),
+      sizeBytes: Math.max(0, Math.min(MAX_ATTACHMENT_BYTES, Number(rec.sizeBytes) || 0)),
+      url,
+    });
+  }
+  return out;
+}
+
 function inferMimeFromFileName(fileName: string): string {
   const clean = fileName.trim().toLowerCase();
   const dot = clean.lastIndexOf('.');
@@ -487,6 +556,8 @@ function inferMimeFromFileName(fileName: string): string {
     ogv: 'video/ogg',
     ogg: 'video/ogg',
     pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   };
   return map[ext] || '';
 }
@@ -507,6 +578,8 @@ function sanitizeExtension(mime: string, fileName?: string): string {
     'video/x-m4v': 'm4v',
     'video/ogg': 'ogv',
     'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
   };
   if (mimeMap[mime]) return mimeMap[mime];
   const ext = (fileName || '').split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -877,7 +950,177 @@ async function handleApiRequest(context: PagesContext): Promise<Response> {
     return jsonResponse(request, env, { ok: true, updatedAt: sanitized.updatedAt });
   }
 
-  // 9. Public Visitor Form Submission -> persisted server-side in KV
+  // 9a. Public Visitor Form Attachment Upload (rate-limited, max 10 MB, strict allowlist)
+  if (method === 'POST' && path === '/submissions/attachment') {
+    const clientIp =
+      request.headers.get('CF-Connecting-IP') ||
+      request.headers.get('X-Forwarded-For')?.split(',')[0]?.trim() ||
+      'unknown';
+    const throttle = checkAttachmentThrottle(clientIp);
+    if (!throttle.allowed) {
+      return jsonResponse(
+        request,
+        env,
+        { error: 'Too many file uploads. Please wait a few minutes.' },
+        429,
+        { 'Retry-After': String(throttle.retryAfterSec || 300) }
+      );
+    }
+
+    if (!bucket && !kv) {
+      return jsonResponse(request, env, { error: 'Storage is not bound on this deployment.' }, 503);
+    }
+
+    const contentType = (request.headers.get('Content-Type') || '')
+      .split(';')[0]
+      .trim()
+      .toLowerCase();
+    let fileBytes: ArrayBuffer;
+    let mimeType = contentType;
+    let fileName = 'attachment';
+    try {
+      fileName = decodeURIComponent(request.headers.get('X-File-Name') || 'attachment');
+    } catch {
+      fileName = request.headers.get('X-File-Name') || 'attachment';
+    }
+
+    if (contentType === 'multipart/form-data') {
+      const formData = await request.formData();
+      const file = formData.get('file');
+      if (!file || typeof file === 'string') {
+        return jsonResponse(request, env, { error: 'Missing file in form data.' }, 400);
+      }
+      const blob = file as File;
+      mimeType = (blob.type || '').split(';')[0].trim().toLowerCase();
+      fileName = blob.name || 'attachment';
+      fileBytes = await blob.arrayBuffer();
+    } else {
+      fileBytes = await request.arrayBuffer();
+    }
+
+    const safeOriginalName = sanitizeDownloadName(fileName);
+    if (!mimeType || mimeType === 'application/octet-stream') {
+      mimeType = inferMimeFromFileName(safeOriginalName) || mimeType || 'application/octet-stream';
+    }
+
+    if (fileBytes.byteLength === 0 || fileBytes.byteLength > MAX_ATTACHMENT_BYTES) {
+      return jsonResponse(request, env, { error: 'Attachment must be between 1 byte and 10 MB.' }, 413);
+    }
+    if (!ALLOWED_ATTACHMENT_MIMES.has(mimeType)) {
+      return jsonResponse(
+        request,
+        env,
+        {
+          error:
+            'Unsupported attachment type. Please upload a PDF, JPG, PNG, WebP, GIF, or Word document.',
+        },
+        415
+      );
+    }
+
+    const ext = sanitizeExtension(mimeType, safeOriginalName);
+    const rand = bytesToHex(crypto.getRandomValues(new Uint8Array(6)));
+    const key = `att_${Date.now().toString(36)}_${rand}.${ext}`;
+    let storedIn: 'r2' | 'kv' = 'kv';
+
+    if (bucket) {
+      try {
+        await bucket.put(`attachments/${key}`, fileBytes, {
+          httpMetadata: {
+            contentType: mimeType,
+            cacheControl: 'private, no-store',
+          },
+          customMetadata: {
+            originalName: safeOriginalName,
+          },
+        });
+        storedIn = 'r2';
+      } catch {
+        storedIn = 'kv';
+      }
+    }
+
+    if (storedIn === 'kv' && kv) {
+      const meta: KvMediaMeta = {
+        contentType: mimeType,
+        size: fileBytes.byteLength,
+        originalName: safeOriginalName,
+        etag: `"${key}"`,
+      };
+      await Promise.all([
+        kv.put(`${KV_ATT_BIN_PREFIX}${key}`, fileBytes),
+        kv.put(`${KV_ATT_META_PREFIX}${key}`, JSON.stringify(meta)),
+      ]);
+    }
+
+    return jsonResponse(
+      request,
+      env,
+      {
+        ok: true,
+        key,
+        url: `/api/submissions/attachment/${key}`,
+        fileName: safeOriginalName,
+        mimeType,
+        sizeBytes: fileBytes.byteLength,
+      },
+      201
+    );
+  }
+
+  // 9b. Admin-Only Private Attachment Download
+  if (
+    method === 'GET' &&
+    segments[0] === 'submissions' &&
+    segments[1] === 'attachment' &&
+    segments[2] &&
+    segments.length === 3
+  ) {
+    const user = await requireAdmin(request, env);
+    if (!user) {
+      return jsonResponse(request, env, { error: 'Unauthorized' }, 401);
+    }
+    const key = segments[2];
+    if (!SAFE_KEY_REGEX.test(key) || !key.startsWith('att_') || key.includes('..')) {
+      return jsonResponse(request, env, { error: 'Invalid attachment key.' }, 400);
+    }
+
+    if (bucket) {
+      const obj = await bucket.get(`attachments/${key}`);
+      if (obj) {
+        const mime = obj.httpMetadata?.contentType || inferMimeFromFileName(key) || 'application/octet-stream';
+        const headers = buildHeaders(request, env, {
+          'Content-Type': mime,
+          'Content-Disposition': `attachment; filename="${sanitizeDownloadName(key)}"`,
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Content-Length': String(obj.size),
+        });
+        return new Response(obj.body, { status: 200, headers });
+      }
+    }
+
+    if (kv) {
+      const [meta, bin] = await Promise.all([
+        kv.get(`${KV_ATT_META_PREFIX}${key}`, { type: 'json' }) as Promise<KvMediaMeta | null>,
+        kv.get(`${KV_ATT_BIN_PREFIX}${key}`, { type: 'arrayBuffer' }) as Promise<ArrayBuffer | null>,
+      ]);
+      if (bin) {
+        const mime = meta?.contentType || inferMimeFromFileName(key) || 'application/octet-stream';
+        const downloadName = sanitizeDownloadName(meta?.originalName || key);
+        const headers = buildHeaders(request, env, {
+          'Content-Type': mime,
+          'Content-Disposition': `attachment; filename="${downloadName}"`,
+          'Content-Security-Policy': "default-src 'none'; sandbox",
+          'Content-Length': String(bin.byteLength),
+        });
+        return new Response(bin, { status: 200, headers });
+      }
+    }
+
+    return jsonResponse(request, env, { error: 'Attachment file not found.' }, 404);
+  }
+
+  // 9c. Public Visitor Form Submission -> persisted server-side in KV
   if (method === 'POST' && path === '/submissions') {
     const body = await readJsonBody<Record<string, unknown>>(request, 64 * 1024);
     if (!body || typeof body.formId !== 'string' || typeof body.formName !== 'string') {
@@ -895,6 +1138,7 @@ async function handleApiRequest(context: PagesContext): Promise<Response> {
       cleanFields[String(k).slice(0, 80)] = String(v ?? '').slice(0, 4000);
       count++;
     }
+    const attachments = sanitizeSubmissionAttachments(body.attachments);
 
     const submission = {
       id:
@@ -912,6 +1156,7 @@ async function handleApiRequest(context: PagesContext): Promise<Response> {
           : 'mailto',
       deliveryNote: String(body.deliveryNote || '').slice(0, 400),
       payload: cleanFields,
+      ...(attachments.length > 0 ? { attachments } : {}),
     };
 
     if (kv) {
@@ -938,7 +1183,12 @@ async function handleApiRequest(context: PagesContext): Promise<Response> {
     return jsonResponse(request, env, { submissions });
   }
 
-  if ((method === 'PATCH' || method === 'DELETE') && segments[0] === 'submissions' && segments[1]) {
+  if (
+    (method === 'PATCH' || method === 'DELETE') &&
+    segments[0] === 'submissions' &&
+    segments[1] &&
+    segments.length === 2
+  ) {
     const user = await requireAdmin(request, env);
     if (!user) {
       return jsonResponse(request, env, { error: 'Unauthorized' }, 401);
@@ -951,9 +1201,29 @@ async function handleApiRequest(context: PagesContext): Promise<Response> {
       ((await kv.get(SUBMISSIONS_KEY, { type: 'json' })) as Array<{
         id: string;
         status?: string;
+        attachments?: StoredSubmissionAttachment[];
       }> | null) || [];
 
     if (method === 'DELETE') {
+      const removed = existing.find((s) => s.id === targetId);
+      if (removed?.attachments) {
+        for (const att of removed.attachments) {
+          const match = SAFE_ATTACHMENT_URL_REGEX.exec(att.url || '');
+          const attKey = match?.[1];
+          if (!attKey) continue;
+          if (bucket) {
+            try {
+              await bucket.delete(`attachments/${attKey}`);
+            } catch {
+              // ignore cleanup errors
+            }
+          }
+          await Promise.all([
+            kv.delete(`${KV_ATT_BIN_PREFIX}${attKey}`),
+            kv.delete(`${KV_ATT_META_PREFIX}${attKey}`),
+          ]);
+        }
+      }
       const next = existing.filter((s) => s.id !== targetId);
       await kv.put(SUBMISSIONS_KEY, JSON.stringify(next));
       return jsonResponse(request, env, { ok: true });

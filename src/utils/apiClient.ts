@@ -15,7 +15,7 @@ export interface AuthStatusResponse {
   mode: AuthMode;
   kvBound: boolean;
   r2Bound: boolean;
-  runtime: 'cloudflare-pages' | 'local-preview' | 'offline';
+  runtime: 'cloudflare-pages' | 'self-hosted' | 'local-preview' | 'offline';
 }
 
 export interface AuthSessionResponse {
@@ -311,8 +311,97 @@ function inferMimeFromFileName(fileName: string): string {
     svg: 'image/svg+xml',
     ico: 'image/x-icon',
     pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   };
   return map[ext] || '';
+}
+
+export async function uploadSubmissionAttachmentApi(file: File): Promise<{
+  ok: boolean;
+  url?: string;
+  fileName?: string;
+  mimeType?: string;
+  sizeBytes?: number;
+  error?: string;
+}> {
+  const maxBytes = 10 * 1024 * 1024;
+  if (!file || file.size === 0) {
+    return { ok: false, error: 'Selected attachment file is empty.' };
+  }
+  if (file.size > maxBytes) {
+    return { ok: false, error: 'Attachment exceeds the 10 MB limit.' };
+  }
+  try {
+    const rawType = (file.type || '').split(';')[0].trim().toLowerCase();
+    const mimeType =
+      rawType && rawType !== 'application/octet-stream'
+        ? rawType
+        : inferMimeFromFileName(file.name) || 'application/octet-stream';
+    const res = await fetch('/api/submissions/attachment', {
+      method: 'POST',
+      headers: {
+        'Content-Type': mimeType,
+        'X-File-Name': encodeURIComponent(file.name.slice(0, 120)),
+      },
+      body: file,
+    });
+    const json = await parseJsonSafe<{
+      ok?: boolean;
+      url?: string;
+      fileName?: string;
+      mimeType?: string;
+      sizeBytes?: number;
+      error?: string;
+    }>(res);
+    if (!res.ok || !json?.url) {
+      return { ok: false, error: json?.error || `Attachment upload failed (HTTP ${res.status}).` };
+    }
+    return {
+      ok: true,
+      url: json.url,
+      fileName: json.fileName || file.name,
+      mimeType: json.mimeType || mimeType,
+      sizeBytes: json.sizeBytes ?? file.size,
+    };
+  } catch {
+    return { ok: false, error: 'Could not reach the attachment upload server.' };
+  }
+}
+
+export async function downloadSubmissionAttachmentApi(
+  url: string,
+  fileName: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!inMemoryAuthToken) {
+    return { ok: false, error: 'Admin sign-in required to download attachments.' };
+  }
+  if (!/^\/api\/submissions\/attachment\/att_[a-zA-Z0-9._-]{6,90}$/.test(url)) {
+    return { ok: false, error: 'Invalid attachment link.' };
+  }
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: authHeaders(),
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      const json = await parseJsonSafe<{ error?: string }>(res);
+      return { ok: false, error: json?.error || `Could not download file (HTTP ${res.status}).` };
+    }
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objectUrl;
+    a.download = fileName || 'attachment';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 10000);
+    return { ok: true };
+  } catch {
+    return { ok: false, error: 'Network error while downloading attachment.' };
+  }
 }
 
 export async function uploadMediaToBackend(
@@ -320,7 +409,7 @@ export async function uploadMediaToBackend(
   fileName: string
 ): Promise<{ ok: boolean; url?: string; key?: string; sizeBytes?: number; error?: string }> {
   if (!inMemoryAuthToken) {
-    return { ok: false, error: 'Admin sign-in required to upload to cloud storage.' };
+    return { ok: false, error: 'Admin sign-in required to upload to server storage.' };
   }
   try {
     const rawType = (blob.type || '').split(';')[0].trim().toLowerCase();

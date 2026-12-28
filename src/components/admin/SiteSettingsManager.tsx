@@ -164,10 +164,10 @@ export function SiteSettingsManager() {
     <div className="space-y-8">
       <div>
         <h2 className="text-lg font-semibold text-[#171412]">
-          Site Settings, Security &amp; Cloudflare Hosting
+          Site Settings, Security &amp; Self-Hosting
         </h2>
         <p className="text-xs text-[#6B635B] mt-0.5">
-          Edit brand details, Bharatpur location, contact numbers, Admin ID &amp; password, Cloudflare bindings, and JSON backups.
+          Edit brand details, Bharatpur location, contact numbers, Admin ID &amp; password, self-hosting setup, and JSON backups.
         </p>
       </div>
 
@@ -347,7 +347,7 @@ export function SiteSettingsManager() {
             </h3>
           </div>
           <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-[#E6EEE5] text-[#07503F]">
-            {authStatus?.mode === 'env' ? 'Cloudflare Env Secrets' : 'Server-Hashed Account'}
+            {authStatus?.mode === 'env' ? 'Server Env Secrets' : 'Server-Hashed Account'}
           </span>
         </div>
 
@@ -359,26 +359,34 @@ export function SiteSettingsManager() {
             </div>
           </div>
           <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
-            <div className="text-[#6B635B]">Backend Storage (KV)</div>
+            <div className="text-[#6B635B]">CMS Data Storage</div>
             <div className="font-mono text-sm font-semibold text-[#07503F] mt-1">
-              {authStatus?.kvBound ? 'Connected' : 'Pending Binding'}
+              {authStatus?.runtime === 'cloudflare-pages'
+                ? authStatus?.kvBound
+                  ? 'Cloudflare KV Connected'
+                  : 'Pending Binding'
+                : 'Self-Hosted Disk Ready'}
             </div>
           </div>
           <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
-            <div className="text-[#6B635B]">Media Storage (R2)</div>
+            <div className="text-[#6B635B]">Media &amp; Attachments</div>
             <div className="font-mono text-sm font-semibold text-[#07503F] mt-1">
-              {authStatus?.r2Bound ? 'Connected' : 'Pending Binding'}
+              {authStatus?.runtime === 'cloudflare-pages'
+                ? authStatus?.r2Bound
+                  ? 'R2 Bucket Connected'
+                  : 'KV Fallback Active'
+                : 'Self-Hosted Disk Ready'}
             </div>
           </div>
         </div>
 
         {authStatus?.mode === 'env' ? (
           <p className="text-xs text-[#5C554E] bg-[#FAFAF8] border border-[#EFECE6] rounded-md px-3.5 py-3 leading-relaxed">
-            Your Admin ID and Password are locked to server environment secrets (
+            Your Admin ID and Password are locked to server environment variables (
             <span className="font-mono text-[#171412]">ADMIN_ID</span> and{' '}
             <span className="font-mono text-[#171412]">ADMIN_PASSWORD</span>). To rotate them,
-            update the encrypted secrets in Cloudflare Pages Dashboard &rarr; Settings &rarr;
-            Environment variables and redeploy.
+            update your server <span className="font-mono text-[#171412]">.env</span> or hosting
+            environment settings and restart the app.
           </p>
         ) : (
           <form onSubmit={handleUpdateCredentials} className="space-y-4 pt-1">
@@ -463,31 +471,37 @@ export function SiteSettingsManager() {
         )}
       </div>
 
-      {/* Cloudflare Pages Deployment Reference */}
+      {/* Self-Hosting Deployment Reference (Zero Firebase / Third-Party Lock-In) */}
       <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-3">
         <div className="flex items-center gap-2 pb-3 border-b border-[#EFECE6]">
           <Cloud className="w-4 h-4 text-[#07503F]" />
           <h3 className="text-sm font-semibold text-[#171412]">
-            Cloudflare Pages Deployment Setup
+            Self-Hosting on Your Own Domain &amp; Server
           </h3>
         </div>
         <ol className="list-decimal list-inside space-y-1.5 text-xs text-[#4C453E] leading-relaxed">
           <li>
-            Connect your repo in <strong>Cloudflare Pages</strong> with build command{' '}
-            <span className="font-mono text-[#171412]">npm run build</span> and output directory{' '}
-            <span className="font-mono text-[#171412]">dist</span> (Pages automatically deploys{' '}
-            <span className="font-mono text-[#171412]">/functions/api/[[route]].ts</span>).
-          </li>
-          <li>
-            Bind a KV namespace named <span className="font-mono text-[#171412]">CMS_KV</span> and
-            an R2 bucket named <span className="font-mono text-[#171412]">MEDIA_BUCKET</span> in
-            Settings &rarr; Bindings (or update <span className="font-mono text-[#171412]">wrangler.toml</span>).
-          </li>
-          <li>
-            Add encrypted environment secrets:{' '}
+            No Firebase or external database required. Copy{' '}
+            <span className="font-mono text-[#171412]">.env.example</span> to{' '}
+            <span className="font-mono text-[#171412]">.env</span> and set{' '}
             <span className="font-mono text-[#171412]">ADMIN_ID</span>,{' '}
-            <span className="font-mono text-[#171412]">ADMIN_PASSWORD</span>, and a random 32+ char{' '}
-            <span className="font-mono text-[#171412]">AUTH_SECRET</span>.
+            <span className="font-mono text-[#171412]">ADMIN_PASSWORD</span>,{' '}
+            <span className="font-mono text-[#171412]">AUTH_SECRET</span>, and an optional{' '}
+            <span className="font-mono text-[#171412]">DATA_DIR</span> path.
+          </li>
+          <li>
+            Install dependencies and build with{' '}
+            <span className="font-mono text-[#171412]">npm install &amp;&amp; npm run build</span>,
+            then start the production server with{' '}
+            <span className="font-mono text-[#171412]">NODE_ENV=production npm start</span> (Node
+            22+) or <span className="font-mono text-[#171412]">NODE_ENV=production npx tsx server.ts</span>.
+          </li>
+          <li>
+            Point your domain reverse proxy (Nginx / Caddy / cPanel Node App) to port{' '}
+            <span className="font-mono text-[#171412]">3000</span> (or your chosen{' '}
+            <span className="font-mono text-[#171412]">PORT</span>). All CMS content, uploaded
+            media, and private registration attachments persist inside{' '}
+            <span className="font-mono text-[#171412]">DATA_DIR</span>.
           </li>
         </ol>
       </div>
@@ -552,8 +566,8 @@ export function SiteSettingsManager() {
         </div>
         <p className="text-[11px] text-[#6B635B]">
           When signed into Admin CMS, compressed WebP photos, videos, logos, cursors, and PDFs
-          upload directly to <span className="font-mono">/api/media</span> (Cloudflare R2 in
-          production) so every visitor on any device sees your updates immediately.
+          upload directly to <span className="font-mono">/api/media</span> on your server so every
+          visitor on any device sees your updates immediately.
         </p>
       </div>
 

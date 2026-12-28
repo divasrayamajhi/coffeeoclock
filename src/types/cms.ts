@@ -5,7 +5,7 @@ export type HeroMediaMode = 'video' | 'image' | 'carousel';
 
 export type CatalogCategory = 'beans' | 'cafe-menu' | 'training' | 'baking' | 'events' | 'equipment';
 
-export type FormFieldType = 'text' | 'email' | 'tel' | 'select' | 'textarea' | 'date';
+export type FormFieldType = 'text' | 'email' | 'tel' | 'select' | 'textarea' | 'date' | 'file';
 export type FormDeliveryMode = 'mailto' | 'formsubmit' | 'webhook';
 
 export type CursorPresetId =
@@ -253,6 +253,7 @@ export interface EventPageSection {
   pdfDocuments?: EventPdfDocument[];
   galleryItems?: EventGalleryItem[];
   formId?: string;
+  customForm?: FormDefinition;
 }
 
 export interface WorkshopEvent {
@@ -309,6 +310,8 @@ export interface FormFieldConfig {
   required: boolean;
   placeholder: string;
   options?: string[];
+  accept?: string;
+  maxSizeMb?: number;
 }
 
 export interface FormDefinition {
@@ -327,6 +330,16 @@ export interface FormDefinition {
   fields: FormFieldConfig[];
 }
 
+export interface FormSubmissionAttachment {
+  id: string;
+  fieldName: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+}
+
 export interface FormSubmission {
   id: string;
   formId: string;
@@ -337,6 +350,7 @@ export interface FormSubmission {
   deliveryMethod: FormDeliveryMode;
   deliveryNote: string;
   payload: Record<string, string>;
+  attachments?: FormSubmissionAttachment[];
 }
 
 export interface CmsData {

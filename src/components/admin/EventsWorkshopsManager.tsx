@@ -3,11 +3,13 @@ import {
   ArrowDown,
   ArrowUp,
   Calendar,
+  ClipboardList,
   ExternalLink,
   Eye,
   EyeOff,
   FileText,
   Image as ImageIcon,
+  Paperclip,
   Plus,
   Trash2,
   Upload,
@@ -16,6 +18,10 @@ import { useCms } from '../../context/CmsContext';
 import {
   EventPageSection,
   EventSectionType,
+  FormDefinition,
+  FormDeliveryMode,
+  FormFieldConfig,
+  FormFieldType,
   WorkshopEvent,
 } from '../../types/cms';
 import { createId, formatNpr } from '../../utils/mediaUtils';
@@ -42,16 +48,97 @@ export function EventsWorkshopsManager({ onPreviewEvent }: EventsWorkshopsManage
 
   const sortedEvents = [...data.events].sort((a, b) => a.order - b.order);
 
+  const createDefaultEventForm = (
+    eventTitle: string,
+    targetEmail: string,
+    includeAttachment = true
+  ): FormDefinition => ({
+    id: createId('evform'),
+    name: `${eventTitle || 'Event'} Registration`,
+    heading: `Register for ${eventTitle || 'This Event'}`,
+    description:
+      'Complete the online registration form below to reserve your seat. You can also attach payment receipts, IDs, or supporting documents.',
+    targetEmail: targetEmail || 'events@coffeeoclocknepal.com',
+    ccEmail: '',
+    subjectPrefix: '[Event Registration]',
+    submitLabel: 'Complete Registration',
+    successMessage: 'Thank you! Your registration has been received by our events team.',
+    deliveryMode: 'mailto',
+    webhookUrl: '',
+    active: true,
+    fields: [
+      {
+        id: createId('fld'),
+        name: 'fullName',
+        label: 'Full Name',
+        type: 'text',
+        required: true,
+        placeholder: 'Your full name',
+      },
+      {
+        id: createId('fld'),
+        name: 'email',
+        label: 'Email Address',
+        type: 'email',
+        required: true,
+        placeholder: 'you@example.com',
+      },
+      {
+        id: createId('fld'),
+        name: 'phone',
+        label: 'Phone / WhatsApp',
+        type: 'tel',
+        required: true,
+        placeholder: '+977 98XXXXXXXX',
+      },
+      {
+        id: createId('fld'),
+        name: 'seats',
+        label: 'Number of Seats',
+        type: 'select',
+        required: true,
+        placeholder: 'Select seats',
+        options: ['1 Seat', '2 Seats', '3 Seats', '4+ Group Booking'],
+      },
+      ...(includeAttachment
+        ? [
+            {
+              id: createId('fld'),
+              name: 'attachment',
+              label: 'Attachment (Payment Slip / ID / Document)',
+              type: 'file' as FormFieldType,
+              required: false,
+              placeholder: 'Upload payment receipt, ID, or supporting document',
+              accept: '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx',
+              maxSizeMb: 10,
+            },
+          ]
+        : []),
+      {
+        id: createId('fld'),
+        name: 'notes',
+        label: 'Notes or Questions',
+        type: 'textarea',
+        required: false,
+        placeholder: 'Any dietary notes, experience level, or questions...',
+      },
+    ],
+  });
+
   const handleNewEvent = () => {
     setUploadNote('');
     const defaultCover =
       data.media.find((m) => m.category === 'events' && m.type === 'photo')?.url ||
       data.media.find((m) => m.type === 'photo')?.url ||
       '';
+    const initialTitle = 'New Coffee & Craft Workshop';
+    const defaultEmail =
+      data.forms.find((f) => f.id === 'form-events')?.targetEmail || data.settings.primaryEmail;
+
     setEditing({
       id: createId('evt'),
       slug: 'new-coffee-workshop',
-      title: 'New Coffee & Craft Workshop',
+      title: initialTitle,
       categoryLabel: 'Weekend Workshop',
       dateLabel: 'Saturday · 10:00 AM – 1:00 PM',
       locationLabel: 'Coffee O’Clock Studio, Kshetrapur-2',
@@ -94,9 +181,9 @@ export function EventsWorkshopsManager({ onPreviewEvent }: EventsWorkshopsManage
         {
           id: createId('evsec'),
           type: 'form-embed',
-          eyebrow: 'Registration',
-          heading: 'Reserve Your Seat',
-          formId: data.forms.find((f) => f.id === 'form-events')?.id || data.forms[0]?.id,
+          eyebrow: 'Online Registration',
+          heading: 'Register Online & Upload Documents',
+          customForm: createDefaultEventForm(initialTitle, defaultEmail, true),
         },
       ],
     });
@@ -183,6 +270,15 @@ export function EventsWorkshopsManager({ onPreviewEvent }: EventsWorkshopsManage
       formId:
         type === 'form-embed'
           ? data.forms.find((f) => f.id === 'form-events')?.id || data.forms[0]?.id
+          : undefined,
+      customForm:
+        type === 'form-embed'
+          ? createDefaultEventForm(
+              editing.title,
+              data.forms.find((f) => f.id === 'form-events')?.targetEmail ||
+                data.settings.primaryEmail,
+              true
+            )
           : undefined,
     };
     setEditing({ ...editing, sections: [...editing.sections, section] });
@@ -271,6 +367,409 @@ export function EventsWorkshopsManager({ onPreviewEvent }: EventsWorkshopsManage
       setUploadNote('Could not optimize gallery photo.');
     }
     e.target.value = '';
+  };
+
+  const getPrimaryFormSection = (ev: WorkshopEvent): EventPageSection | undefined =>
+    ev.sections.find((s) => s.type === 'form-embed');
+
+  const updateInlineForm = (sectionId: string, updater: (form: FormDefinition) => FormDefinition) => {
+    if (!editing) return;
+    const sec = editing.sections.find((s) => s.id === sectionId);
+    if (!sec) return;
+    const defaultEmail =
+      data.forms.find((f) => f.id === 'form-events')?.targetEmail || data.settings.primaryEmail;
+    const baseForm =
+      sec.customForm || createDefaultEventForm(editing.title, defaultEmail, true);
+    updateSection(sectionId, { customForm: updater(baseForm), formId: undefined });
+  };
+
+  const toggleEventRegistrationForm = (enabled: boolean) => {
+    if (!editing) return;
+    const existing = getPrimaryFormSection(editing);
+    if (enabled) {
+      if (existing) {
+        if (existing.customForm) {
+          updateInlineForm(existing.id, (f) => ({ ...f, active: true }));
+        }
+        return;
+      }
+      const defaultEmail =
+        data.forms.find((f) => f.id === 'form-events')?.targetEmail || data.settings.primaryEmail;
+      const newSection: EventPageSection = {
+        id: createId('evsec'),
+        type: 'form-embed',
+        eyebrow: 'Online Registration',
+        heading: `Register for ${editing.title || 'This Event'}`,
+        customForm: createDefaultEventForm(editing.title, defaultEmail, true),
+      };
+      setEditing({ ...editing, sections: [...editing.sections, newSection] });
+    } else if (existing) {
+      setEditing({
+        ...editing,
+        sections: editing.sections.filter((s) => s.type !== 'form-embed'),
+      });
+    }
+  };
+
+  const renderInlineFormEditor = (section: EventPageSection) => {
+    if (!editing) return null;
+    const isCustom = Boolean(section.customForm);
+    const defaultEmail =
+      data.forms.find((f) => f.id === 'form-events')?.targetEmail || data.settings.primaryEmail;
+    const cf = section.customForm;
+    const attachmentField = cf?.fields.find((f) => f.type === 'file');
+
+    return (
+      <div className="md:col-span-2 space-y-4 pt-1">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#E6E2DA]">
+          <div className="inline-flex items-center gap-1 p-1 bg-[#EFECE6] rounded-md">
+            <button
+              type="button"
+              onClick={() => {
+                if (!section.customForm) {
+                  updateSection(section.id, {
+                    customForm: createDefaultEventForm(editing.title, defaultEmail, true),
+                    formId: undefined,
+                  });
+                }
+              }}
+              className={`px-2.5 py-1 text-[11px] font-medium rounded cursor-pointer ${
+                isCustom ? 'bg-white text-[#171412] shadow-xs' : 'text-[#5C554E]'
+              }`}
+            >
+              Event-Specific Online Form
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                updateSection(section.id, {
+                  customForm: undefined,
+                  formId:
+                    section.formId ||
+                    data.forms.find((f) => f.id === 'form-events')?.id ||
+                    data.forms[0]?.id,
+                });
+              }}
+              className={`px-2.5 py-1 text-[11px] font-medium rounded cursor-pointer ${
+                !isCustom ? 'bg-white text-[#171412] shadow-xs' : 'text-[#5C554E]'
+              }`}
+            >
+              Shared CMS Form
+            </button>
+          </div>
+
+          {isCustom && cf && (
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-[#07503F] cursor-pointer">
+              <input
+                type="checkbox"
+                checked={Boolean(attachmentField)}
+                onChange={(e) => {
+                  const wantAttachment = e.target.checked;
+                  updateInlineForm(section.id, (form) => {
+                    const hasFile = form.fields.some((f) => f.type === 'file');
+                    if (wantAttachment && !hasFile) {
+                      return {
+                        ...form,
+                        fields: [
+                          ...form.fields,
+                          {
+                            id: createId('fld'),
+                            name: 'attachment',
+                            label: 'Attachment (Payment Slip / ID / Document)',
+                            type: 'file',
+                            required: false,
+                            placeholder: 'Upload payment receipt, ID, or supporting document',
+                            accept: '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx',
+                            maxSizeMb: 10,
+                          },
+                        ],
+                      };
+                    }
+                    if (!wantAttachment && hasFile) {
+                      return {
+                        ...form,
+                        fields: form.fields.filter((f) => f.type !== 'file'),
+                      };
+                    }
+                    return form;
+                  });
+                }}
+                className="accent-[#07503F]"
+              />
+              <Paperclip className="w-3.5 h-3.5" />
+              <span>Allow File Attachment Upload</span>
+            </label>
+          )}
+        </div>
+
+        {!isCustom ? (
+          <div>
+            <label className="block text-[11px] text-[#6B635B] mb-0.5">
+              Select Shared Form from Forms &amp; Inbox
+            </label>
+            <select
+              value={section.formId || ''}
+              onChange={(e) => updateSection(section.id, { formId: e.target.value })}
+              className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#DCD6CC] rounded"
+            >
+              {data.forms.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.name} → {f.targetEmail}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : (
+          cf && (
+            <div className="space-y-4 bg-white border border-[#E6E2DA] rounded-md p-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] text-[#6B635B] mb-0.5">
+                    Destination Email
+                  </label>
+                  <input
+                    type="email"
+                    required
+                    value={cf.targetEmail}
+                    onChange={(e) =>
+                      updateInlineForm(section.id, (f) => ({ ...f, targetEmail: e.target.value }))
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs font-mono border border-[#DCD6CC] rounded"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#6B635B] mb-0.5">
+                    Delivery Method
+                  </label>
+                  <select
+                    value={cf.deliveryMode}
+                    onChange={(e) =>
+                      updateInlineForm(section.id, (f) => ({
+                        ...f,
+                        deliveryMode: e.target.value as FormDeliveryMode,
+                      }))
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs border border-[#DCD6CC] rounded"
+                  >
+                    <option value="mailto">Admin Inbox + Email Client</option>
+                    <option value="formsubmit">Admin Inbox + FormSubmit Relay</option>
+                    <option value="webhook">Admin Inbox + Webhook POST</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#6B635B] mb-0.5">
+                    Submit Button Label
+                  </label>
+                  <input
+                    type="text"
+                    value={cf.submitLabel}
+                    onChange={(e) =>
+                      updateInlineForm(section.id, (f) => ({ ...f, submitLabel: e.target.value }))
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs border border-[#DCD6CC] rounded"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-[#6B635B] mb-0.5">
+                    Confirmation Message
+                  </label>
+                  <input
+                    type="text"
+                    value={cf.successMessage}
+                    onChange={(e) =>
+                      updateInlineForm(section.id, (f) => ({
+                        ...f,
+                        successMessage: e.target.value,
+                      }))
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs border border-[#DCD6CC] rounded"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] text-[#6B635B] mb-0.5">
+                    Registration Instructions
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={cf.description}
+                    onChange={(e) =>
+                      updateInlineForm(section.id, (f) => ({ ...f, description: e.target.value }))
+                    }
+                    className="w-full px-2.5 py-1.5 text-xs border border-[#DCD6CC] rounded"
+                  />
+                </div>
+              </div>
+
+              {/* Fields Builder */}
+              <div className="space-y-2 pt-2 border-t border-[#EFECE6]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-[11px] font-semibold text-[#171412]">
+                    Registration Fields ({cf.fields.length})
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateInlineForm(section.id, (f) => ({
+                          ...f,
+                          fields: [
+                            ...f.fields,
+                            {
+                              id: createId('fld'),
+                              name: `field${f.fields.length + 1}`,
+                              label: `Custom Field ${f.fields.length + 1}`,
+                              type: 'text',
+                              required: false,
+                              placeholder: '',
+                            },
+                          ],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium border border-[#DCD6CC] hover:border-[#171412] rounded cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>Add Field</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateInlineForm(section.id, (f) => ({
+                          ...f,
+                          fields: [
+                            ...f.fields,
+                            {
+                              id: createId('fld'),
+                              name: `attachment${f.fields.filter((x) => x.type === 'file').length + 1}`,
+                              label: 'Supporting File Attachment',
+                              type: 'file',
+                              required: false,
+                              placeholder: 'Upload PDF, image, or Word document',
+                              accept: '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx',
+                              maxSizeMb: 10,
+                            },
+                          ],
+                        }))
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium text-[#07503F] border border-[#07503F]/30 hover:border-[#07503F] rounded cursor-pointer"
+                    >
+                      <Paperclip className="w-3 h-3" />
+                      <span>+ Attachment Field</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div className="divide-y divide-[#EFECE6] border border-[#E6E2DA] rounded">
+                  {cf.fields.map((field) => {
+                    const updateField = (patch: Partial<FormFieldConfig>) =>
+                      updateInlineForm(section.id, (f) => ({
+                        ...f,
+                        fields: f.fields.map((item) =>
+                          item.id === field.id ? { ...item, ...patch } : item
+                        ),
+                      }));
+
+                    return (
+                      <div
+                        key={field.id}
+                        className="p-2.5 grid grid-cols-1 md:grid-cols-12 gap-2 items-center bg-[#FAFAF8]"
+                      >
+                        <div className="md:col-span-3">
+                          <label className="block text-[10px] text-[#6B635B]">Label</label>
+                          <input
+                            type="text"
+                            required
+                            value={field.label}
+                            onChange={(e) => updateField({ label: e.target.value })}
+                            className="w-full px-2 py-1 text-xs bg-white border border-[#DCD6CC] rounded"
+                          />
+                        </div>
+                        <div className="md:col-span-2">
+                          <label className="block text-[10px] text-[#6B635B]">Type</label>
+                          <select
+                            value={field.type}
+                            onChange={(e) =>
+                              updateField({ type: e.target.value as FormFieldType })
+                            }
+                            className="w-full px-2 py-1 text-xs bg-white border border-[#DCD6CC] rounded"
+                          >
+                            <option value="text">Text</option>
+                            <option value="email">Email</option>
+                            <option value="tel">Phone</option>
+                            <option value="select">Dropdown</option>
+                            <option value="date">Date</option>
+                            <option value="textarea">Long Text</option>
+                            <option value="file">File Attachment</option>
+                          </select>
+                        </div>
+                        <div className="md:col-span-5">
+                          <label className="block text-[10px] text-[#6B635B]">
+                            {field.type === 'select'
+                              ? 'Options (comma-separated)'
+                              : field.type === 'file'
+                              ? 'Upload Hint (PDF/Image/Doc · max 10 MB)'
+                              : 'Placeholder'}
+                          </label>
+                          {field.type === 'select' ? (
+                            <input
+                              type="text"
+                              value={(field.options || []).join(', ')}
+                              onChange={(e) =>
+                                updateField({
+                                  options: e.target.value
+                                    .split(',')
+                                    .map((s) => s.trim())
+                                    .filter(Boolean),
+                                })
+                              }
+                              className="w-full px-2 py-1 text-xs bg-white border border-[#DCD6CC] rounded"
+                            />
+                          ) : (
+                            <input
+                              type="text"
+                              value={field.placeholder}
+                              onChange={(e) => updateField({ placeholder: e.target.value })}
+                              className="w-full px-2 py-1 text-xs bg-white border border-[#DCD6CC] rounded"
+                            />
+                          )}
+                        </div>
+                        <div className="md:col-span-2 flex items-center justify-end gap-2 pt-3">
+                          <label className="inline-flex items-center gap-1 text-[11px] cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={field.required}
+                              onChange={(e) => updateField({ required: e.target.checked })}
+                              className="accent-[#07503F]"
+                            />
+                            <span>Req.</span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateInlineForm(section.id, (f) => ({
+                                ...f,
+                                fields: f.fields.filter((item) => item.id !== field.id),
+                              }))
+                            }
+                            aria-label="Remove field"
+                            className="p-1 text-[#6B635B] hover:text-[#B91C1C] cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-[#6B635B]">
+                  All registrations and uploaded attachments are saved securely inside{' '}
+                  <strong>Forms &amp; Inbox</strong> (Admin-only download).
+                </p>
+              </div>
+            </div>
+          )
+        )}
+      </div>
+    );
   };
 
   return (
@@ -436,6 +935,44 @@ export function EventsWorkshopsManager({ onPreviewEvent }: EventsWorkshopsManage
               </div>
             </div>
           </div>
+
+          {/* QUICK ONLINE REGISTRATION & ATTACHMENT SETUP */}
+          {(() => {
+            const formSection = getPrimaryFormSection(editing);
+            const hasRegistration = Boolean(formSection);
+            return (
+              <div className="p-4 border border-[#07503F]/25 rounded-lg bg-[#E6EEE5]/35 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <ClipboardList className="w-4 h-4 text-[#07503F] mt-0.5 shrink-0" />
+                    <div>
+                      <h4 className="text-xs font-semibold text-[#171412]">
+                        Online Registration Form &amp; Attachment Options
+                      </h4>
+                      <p className="text-[11px] text-[#5C554E] mt-0.5">
+                        Adds a “Register Online” button on the event card and embeds the registration form with file attachments right on this event’s page.
+                      </p>
+                    </div>
+                  </div>
+                  <label className="inline-flex items-center gap-2 text-xs font-semibold text-[#07503F] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={hasRegistration}
+                      onChange={(e) => toggleEventRegistrationForm(e.target.checked)}
+                      className="accent-[#07503F]"
+                    />
+                    <span>{hasRegistration ? 'Registration Enabled' : 'Enable Online Registration'}</span>
+                  </label>
+                </div>
+
+                {formSection && (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                    {renderInlineFormEditor(formSection)}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* MODULAR EVENT DETAIL PAGE SECTIONS */}
           <div className="pt-5 border-t border-[#EFECE6] space-y-4">
@@ -857,24 +1394,7 @@ export function EventsWorkshopsManager({ onPreviewEvent }: EventsWorkshopsManage
                     )}
 
                     {/* FORM EMBED CONTROLS */}
-                    {section.type === 'form-embed' && (
-                      <div className="md:col-span-2">
-                        <label className="block text-[11px] text-[#6B635B] mb-0.5">
-                          Select Email-Routed Form to Embed
-                        </label>
-                        <select
-                          value={section.formId || ''}
-                          onChange={(e) => updateSection(section.id, { formId: e.target.value })}
-                          className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#DCD6CC] rounded"
-                        >
-                          {data.forms.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.name} → {f.targetEmail}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
+                    {section.type === 'form-embed' && renderInlineFormEditor(section)}
                   </div>
                 </div>
               ))}
@@ -908,7 +1428,12 @@ export function EventsWorkshopsManager({ onPreviewEvent }: EventsWorkshopsManage
               (acc, s) => acc + (s.galleryItems?.length || 0),
               0
             );
-            const hasForm = ev.sections.some((s) => s.type === 'form-embed');
+            const formSection = ev.sections.find((s) => s.type === 'form-embed');
+            const hasForm = Boolean(formSection);
+            const activeForm = formSection?.customForm
+              ? formSection.customForm
+              : data.forms.find((f) => f.id === formSection?.formId);
+            const hasAttachments = Boolean(activeForm?.fields.some((f) => f.type === 'file'));
 
             return (
               <div
@@ -941,7 +1466,8 @@ export function EventsWorkshopsManager({ onPreviewEvent }: EventsWorkshopsManage
                     </span>
                     <span>
                       {ev.sections.length} sections · {pdfCount} PDF · {galleryCount} photos
-                      {hasForm ? ' · Form attached' : ''}
+                      {hasForm ? ' · Online Registration' : ''}
+                      {hasAttachments ? ' (Attachments On)' : ''}
                     </span>
                   </div>
                 </div>

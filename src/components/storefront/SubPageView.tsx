@@ -9,6 +9,7 @@ import {
   FileText,
   Mail,
   MapPin,
+  Paperclip,
   Phone,
   Play,
   Users,
@@ -506,6 +507,17 @@ function PageBlockRenderer({
                   (acc, s) => acc + (s.galleryItems?.length || 0),
                   0
                 );
+                const formSection = ev.sections.find((s) => s.type === 'form-embed');
+                const activeRegForm = formSection?.customForm
+                  ? formSection.customForm
+                  : data.forms.find((f) => f.id === formSection?.formId && f.active);
+                const hasRegForm = Boolean(
+                  formSection && (!formSection.customForm || formSection.customForm.active)
+                );
+                const hasAttachments = Boolean(
+                  activeRegForm?.fields.some((f) => f.type === 'file')
+                );
+
                 return (
                   <article
                     key={ev.id}
@@ -578,7 +590,7 @@ function PageBlockRenderer({
                     </div>
 
                     <div className="mt-6 pt-4 border-t border-black/8 flex flex-wrap items-center justify-between gap-3">
-                      <span className="inline-flex items-center gap-1.5 text-[11px] opacity-70">
+                      <span className="inline-flex flex-wrap items-center gap-1.5 text-[11px] opacity-70">
                         {pdfCount > 0 && (
                           <>
                             <FileText className="w-3.5 h-3.5" />
@@ -588,18 +600,40 @@ function PageBlockRenderer({
                             <span aria-hidden="true">·</span>
                           </>
                         )}
-                        <span>{photoCount} Gallery Photos</span>
+                        <span>{photoCount} Photos</span>
+                        {hasAttachments && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="inline-flex items-center gap-1">
+                              <Paperclip className="w-3 h-3" />
+                              <span>Attachments</span>
+                            </span>
+                          </>
+                        )}
                       </span>
 
-                      <button
-                        type="button"
-                        onClick={() => onNavigate(`/events-workshops/${ev.slug}`)}
-                        className="group/btn inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-full text-white hover:opacity-90 transition-opacity cursor-pointer"
-                        style={{ backgroundColor: theme.accentColor }}
-                      >
-                        <span>View Event Page</span>
-                        <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover/btn:translate-x-1" />
-                      </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {hasRegForm && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onNavigate(`/events-workshops/${ev.slug}?register=1`)
+                            }
+                            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-full border border-current/25 hover:border-current/60 transition-colors cursor-pointer"
+                          >
+                            <span>Register Online</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => onNavigate(`/events-workshops/${ev.slug}`)}
+                          className="group/btn inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-full text-white hover:opacity-90 transition-opacity cursor-pointer"
+                          style={{ backgroundColor: theme.accentColor }}
+                        >
+                          <span>View Event</span>
+                          <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover/btn:translate-x-1" />
+                        </button>
+                      </div>
                     </div>
                   </article>
                 );

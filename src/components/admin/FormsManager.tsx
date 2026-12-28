@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Download, Mail, Plus, Trash2, ExternalLink } from 'lucide-react';
+import { Download, Mail, Paperclip, Plus, Trash2, ExternalLink } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import {
   FormDefinition,
@@ -8,6 +8,8 @@ import {
   FormFieldType,
   FormSubmission,
 } from '../../types/cms';
+import { downloadSubmissionAttachmentApi } from '../../utils/apiClient';
+import { formatBytes } from '../../utils/mediaOptimizer';
 import { buildMailtoHref, createId } from '../../utils/mediaUtils';
 
 export function FormsManager() {
@@ -15,6 +17,8 @@ export function FormsManager() {
   const [subTab, setSubTab] = useState<'builder' | 'inbox'>('builder');
   const [editingForm, setEditingForm] = useState<FormDefinition | null>(null);
   const [statusFilter, setStatusFilter] = useState<'all' | FormSubmission['status']>('all');
+  const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<string | null>(null);
 
   const unreadCount = data.submissions.filter((s) => s.status === 'new').length;
 
@@ -377,11 +381,16 @@ export function FormsManager() {
                         <option value="select">Dropdown</option>
                         <option value="date">Date</option>
                         <option value="textarea">Long Text</option>
+                        <option value="file">File Attachment</option>
                       </select>
                     </div>
                     <div className="md:col-span-3">
                       <label className="block text-[11px] text-[#6B635B] mb-0.5">
-                        {field.type === 'select' ? 'Options (comma-separated)' : 'Placeholder'}
+                        {field.type === 'select'
+                          ? 'Options (comma-separated)'
+                          : field.type === 'file'
+                          ? 'Attachment Prompt (PDF/Image/Doc, max 10 MB)'
+                          : 'Placeholder'}
                       </label>
                       {field.type === 'select' ? (
                         <input
@@ -403,6 +412,9 @@ export function FormsManager() {
                           type="text"
                           value={field.placeholder}
                           onChange={(e) => handleUpdateField(field.id, { placeholder: e.target.value })}
+                          placeholder={
+                            field.type === 'file' ? 'Upload payment receipt, ID, or PDF...' : ''
+                          }
                           className="w-full px-2.5 py-1.5 text-xs bg-white border border-[#DCD6CC] rounded"
                         />
                       )}
@@ -607,11 +619,49 @@ export function FormsManager() {
                       ))}
                     </div>
 
+                    {sub.attachments && sub.attachments.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        {sub.attachments.map((att) => (
+                          <button
+                            key={att.id}
+                            type="button"
+                            disabled={downloadingId === att.id}
+                            onClick={async () => {
+                              setDownloadError(null);
+                              setDownloadingId(att.id);
+                              const res = await downloadSubmissionAttachmentApi(
+                                att.url,
+                                att.fileName
+                              );
+                              setDownloadingId(null);
+                              if (!res.ok) {
+                                setDownloadError(res.error || 'Could not download attachment.');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-[#07503F] bg-[#E6EEE5]/70 hover:bg-[#E6EEE5] border border-[#07503F]/20 rounded-md cursor-pointer disabled:opacity-60"
+                          >
+                            <Paperclip className="w-3.5 h-3.5 shrink-0" />
+                            <span className="truncate max-w-[220px]">{att.fileName}</span>
+                            <span className="font-mono text-[10px] opacity-75">
+                              ({formatBytes(att.sizeBytes)})
+                            </span>
+                            <Download className="w-3 h-3 shrink-0" />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+
                     <p className="text-[11px] text-[#6B635B]">{sub.deliveryNote}</p>
                   </div>
                 );
               })}
             </div>
+          )}
+
+          {downloadError && (
+            <p className="text-xs text-[#B91C1C] bg-[#FEF2F2] border border-[#FECACA] px-3 py-2 rounded-md">
+              {downloadError}
+            </p>
           )}
         </div>
       )}

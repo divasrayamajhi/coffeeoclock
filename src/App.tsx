@@ -84,17 +84,20 @@ function CoffeeOClockApp() {
   }
 
   // Route matching: Home -> Individual Event Page (/events-workshops/:slug) -> CMS Subpage -> 404
+  const [cleanPath, queryString = ''] = currentPath.split('?');
+  const scrollToRegister = new URLSearchParams(queryString).get('register') === '1';
+
   const eventPrefix = '/events-workshops/';
-  const matchedEvent = currentPath.startsWith(eventPrefix)
+  const matchedEvent = cleanPath.startsWith(eventPrefix)
     ? data.events.find(
-        (ev) => ev.slug === currentPath.slice(eventPrefix.length) && ev.published
+        (ev) => ev.slug === cleanPath.slice(eventPrefix.length) && ev.published
       ) || null
     : null;
 
   const matchedPage =
-    currentPath === '/' || matchedEvent
+    cleanPath === '/' || matchedEvent
       ? null
-      : data.pages.find((p) => p.slug === currentPath && p.published) || null;
+      : data.pages.find((p) => p.slug === cleanPath && p.published) || null;
 
   const patternClass =
     theme.backgroundPattern === 'dots'
@@ -133,13 +136,17 @@ function CoffeeOClockApp() {
       <div className="relative z-10 min-h-screen flex flex-col">
         <CustomCursor cursor={data.settings.cursor} active={true} />
 
-        <StorefrontHeader currentPath={currentPath} onNavigate={navigateTo} />
+        <StorefrontHeader currentPath={cleanPath} onNavigate={navigateTo} />
 
         <main className="flex-1">
-          {currentPath === '/' ? (
+          {cleanPath === '/' ? (
             <HomePage onNavigate={navigateTo} />
           ) : matchedEvent ? (
-            <EventDetailView event={matchedEvent} onNavigate={navigateTo} />
+            <EventDetailView
+              event={matchedEvent}
+              onNavigate={navigateTo}
+              scrollToRegister={scrollToRegister}
+            />
           ) : matchedPage ? (
             <SubPageView page={matchedPage} onNavigate={navigateTo} />
           ) : (

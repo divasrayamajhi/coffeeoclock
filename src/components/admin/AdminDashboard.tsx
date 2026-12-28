@@ -258,7 +258,9 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
                   ? 'Saving...'
                   : syncStatus === 'error'
                   ? 'Sync Failed'
-                  : 'Cloud Synced'}
+                  : authStatus?.runtime === 'cloudflare-pages'
+                  ? 'Cloud Synced'
+                  : 'Server Synced'}
                 {!kvMissing &&
                   !hasPendingSave &&
                   syncStatus !== 'saving' &&
@@ -418,7 +420,7 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
                   {
                     tab: 'events' as AdminTab,
                     title: 'Events & Workshops (Individual Cards & Pages)',
-                    desc: 'Build individual event cards and full event pages with downloadable/viewable PDF files, photo galleries, and embedded forms.',
+                    desc: 'Build individual event cards and full event pages with online registration forms, file attachments, PDFs, and photo galleries.',
                   },
                   {
                     tab: 'home' as AdminTab,

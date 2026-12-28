@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  ArrowDown,
   ArrowLeft,
   Calendar,
   Download,
@@ -8,6 +9,7 @@ import {
   EyeOff,
   FileText,
   MapPin,
+  Paperclip,
   Play,
   Users,
   X,
@@ -28,13 +30,43 @@ import { CmsFormEmbed } from './CmsFormEmbed';
 interface EventDetailViewProps {
   event: WorkshopEvent;
   onNavigate: (path: string) => void;
+  scrollToRegister?: boolean;
 }
 
-export function EventDetailView({ event, onNavigate }: EventDetailViewProps) {
+export function EventDetailView({
+  event,
+  onNavigate,
+  scrollToRegister = false,
+}: EventDetailViewProps) {
   const { data } = useCms();
   const { theme } = data.settings;
   const outerRadius = `${theme.cardRadiusPx}px`;
   const innerRadius = `${Math.max(4, theme.cardRadiusPx - 8)}px`;
+
+  const firstFormSection = event.sections.find((s) => s.type === 'form-embed');
+  const activeRegForm = firstFormSection?.customForm
+    ? firstFormSection.customForm
+    : data.forms.find((f) => f.id === firstFormSection?.formId && f.active);
+  const hasRegistrationForm = Boolean(firstFormSection && (!firstFormSection.customForm || firstFormSection.customForm.active));
+  const supportsAttachments = Boolean(activeRegForm?.fields.some((f) => f.type === 'file'));
+
+  const handleScrollToRegister = () => {
+    const el = document.getElementById('event-register');
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  useEffect(() => {
+    if (!scrollToRegister) return;
+    const timer = window.setTimeout(() => {
+      const el = document.getElementById('event-register');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [event.id, scrollToRegister]);
 
   return (
     <div className="min-h-screen" style={{ color: theme.textColor }}>
@@ -124,6 +156,29 @@ export function EventDetailView({ event, onNavigate }: EventDetailViewProps) {
                   </div>
                 </div>
               </div>
+
+              {hasRegistrationForm && (
+                <div className="pt-2 flex flex-wrap items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={handleScrollToRegister}
+                    className="inline-flex items-center gap-2 px-6 py-3 text-xs font-semibold rounded-full text-white hover:opacity-90 transition-opacity cursor-pointer"
+                    style={{ backgroundColor: theme.accentColor }}
+                  >
+                    <span>Register Online</span>
+                    <ArrowDown className="w-3.5 h-3.5" />
+                  </button>
+                  {supportsAttachments && (
+                    <span
+                      className="inline-flex items-center gap-1.5 text-xs"
+                      style={{ color: theme.mutedTextColor }}
+                    >
+                      <Paperclip className="w-3.5 h-3.5" style={{ color: theme.accentColor }} />
+                      <span>File attachments supported</span>
+                    </span>
+                  )}
+                </div>
+              )}
             </ScrollReveal>
 
             <div className="lg:col-span-6">
@@ -165,6 +220,7 @@ export function EventDetailView({ event, onNavigate }: EventDetailViewProps) {
             section={section}
             index={idx}
             eventTitle={event.title}
+            isPrimaryForm={firstFormSection?.id === section.id}
           />
         ))}
       </div>
@@ -176,10 +232,12 @@ function EventSectionRenderer({
   section,
   index,
   eventTitle,
+  isPrimaryForm,
 }: {
   section: EventPageSection;
   index: number;
   eventTitle: string;
+  isPrimaryForm: boolean;
 }) {
   const { data } = useCms();
   const { theme } = data.settings;
@@ -404,6 +462,8 @@ function EventSectionRenderer({
     return (
       <CmsFormEmbed
         formId={section.formId}
+        customForm={section.customForm}
+        sectionId={isPrimaryForm ? 'event-register' : undefined}
         eyebrow={section.eyebrow}
         heading={section.heading}
         contextTitle={eventTitle}

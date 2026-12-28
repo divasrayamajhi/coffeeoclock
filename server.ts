@@ -1,9 +1,9 @@
 /**
- * Local Express + Vite dev/preview server implementing the exact same /api/* contract
- * as Cloudflare Pages Functions (functions/api/[[route]].ts).
+ * Self-hosted Express + Vite server for Coffee O'Clock Nepal CMS.
  *
- * - In AI Studio / local dev: runs on port 3000 with Vite middleware and persists to .local-data/
- * - In Cloudflare Pages production: Cloudflare runs functions/api/[[route]].ts against KV + R2 directly.
+ * - Development: runs on PORT (default 3000) with Vite middleware and persists data to DATA_DIR (default .local-data/).
+ * - Self-hosted Production (`NODE_ENV=production`): serves built dist/ SPA + full /api/* backend with persistent local disk storage.
+ * - Also matches the /api/* contract of /functions/api/[[route]].ts if deployed on Cloudflare Pages.
  */
 import 'dotenv/config';
 import crypto from 'node:crypto';
@@ -14,15 +14,21 @@ import express, { Request, Response, NextFunction } from 'express';
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
 
-const DATA_DIR = path.resolve(process.cwd(), '.local-data');
+const DATA_DIR = process.env.DATA_DIR?.trim()
+  ? path.resolve(process.env.DATA_DIR.trim())
+  : path.resolve(process.cwd(), '.local-data');
 const MEDIA_DIR = path.resolve(DATA_DIR, 'media');
+const ATTACHMENTS_DIR = path.resolve(DATA_DIR, 'attachments');
 const CMS_FILE = path.resolve(DATA_DIR, 'cms.json');
 const SUBMISSIONS_FILE = path.resolve(DATA_DIR, 'submissions.json');
 const ADMIN_CRED_FILE = path.resolve(DATA_DIR, 'admin-auth.json');
+const SIGNING_SECRET_FILE = path.resolve(DATA_DIR, 'signing-secret.key');
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024; // 10 MB per registration attachment
 const SAFE_KEY_REGEX = /^[a-zA-Z0-9._-]{3,120}$/;
+const SAFE_ATTACHMENT_URL_REGEX = /^\/api\/submissions\/attachment\/(att_[a-zA-Z0-9._-]{6,90})$/;
 
 const ALLOWED_MEDIA_MIMES = new Set([
   'image/webp',
@@ -41,6 +47,17 @@ const ALLOWED_MEDIA_MIMES = new Set([
   'application/pdf',
 ]);
 
+// Strict allowlist for public event registration attachments (excludes SVG/HTML/scripts)
+const ALLOWED_ATTACHMENT_MIMES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'image/gif',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+]);
+
 interface StoredAdminCredential {
   adminId: string;
   saltHex: string;
@@ -54,18 +71,48 @@ interface TokenPayload {
   exp: number;
 }
 
-// Ephemeral in-memory signing secret fallback if AUTH_SECRET isn't set
-const FALLBACK_AUTH_SECRET = crypto.randomBytes(32).toString('hex');
+interface StoredSubmissionAttachment {
+  id: string;
+  fieldName: string;
+  label: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  url: string;
+}
+
+let cachedAuthSecret: string | null = null;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const attachmentUploads = new Map<string, { count: number; resetAt: number }>();
 
 function ensureDataDirs() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
   if (!fs.existsSync(MEDIA_DIR)) fs.mkdirSync(MEDIA_DIR, { recursive: true });
+  if (!fs.existsSync(ATTACHMENTS_DIR)) fs.mkdirSync(ATTACHMENTS_DIR, { recursive: true });
 }
 
 function getAuthSecret(): string {
   const configured = process.env.AUTH_SECRET?.trim();
-  return configured && configured.length >= 16 ? configured : FALLBACK_AUTH_SECRET;
+  if (configured && configured.length >= 16) return configured;
+  if (cachedAuthSecret) return cachedAuthSecret;
+
+  ensureDataDirs();
+  try {
+    if (fs.existsSync(SIGNING_SECRET_FILE)) {
+      const existing = fs.readFileSync(SIGNING_SECRET_FILE, 'utf8').trim();
+      if (existing.length >= 32) {
+        cachedAuthSecret = existing;
+        return existing;
+      }
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    fs.writeFileSync(SIGNING_SECRET_FILE, generated, { encoding: 'utf8', mode: 0o600 });
+    cachedAuthSecret = generated;
+    return generated;
+  } catch {
+    cachedAuthSecret = crypto.randomBytes(32).toString('hex');
+    return cachedAuthSecret;
+  }
 }
 
 function hasEnvCredentials(): boolean {
@@ -172,6 +219,50 @@ function checkLoginThrottle(ip: string): { allowed: boolean; retryAfterSec?: num
   return { allowed: true };
 }
 
+function checkAttachmentThrottle(ip: string): { allowed: boolean; retryAfterSec?: number } {
+  const now = Date.now();
+  const entry = attachmentUploads.get(ip);
+  if (!entry || now > entry.resetAt) {
+    attachmentUploads.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return { allowed: true };
+  }
+  if (entry.count >= 20) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  entry.count += 1;
+  return { allowed: true };
+}
+
+function sanitizeDownloadName(name: string): string {
+  const base = name.replace(/[/\\]/g, '_').replace(/[^a-zA-Z0-9._ -]/g, '_').trim();
+  return (base || 'attachment').slice(0, 120);
+}
+
+function sanitizeSubmissionAttachments(raw: unknown): StoredSubmissionAttachment[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StoredSubmissionAttachment[] = [];
+  for (const item of raw) {
+    if (out.length >= 5) break;
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const url = typeof rec.url === 'string' ? rec.url.trim() : '';
+    if (!SAFE_ATTACHMENT_URL_REGEX.test(url)) continue;
+    out.push({
+      id:
+        typeof rec.id === 'string' && /^[a-zA-Z0-9_-]{3,64}$/.test(rec.id)
+          ? rec.id
+          : `att_${out.length + 1}`,
+      fieldName: String(rec.fieldName || 'attachment').slice(0, 80),
+      label: String(rec.label || 'Attachment').slice(0, 120),
+      fileName: sanitizeDownloadName(String(rec.fileName || 'attachment')),
+      mimeType: String(rec.mimeType || 'application/octet-stream').slice(0, 100),
+      sizeBytes: Math.max(0, Math.min(MAX_ATTACHMENT_BYTES, Number(rec.sizeBytes) || 0)),
+      url,
+    });
+  }
+  return out;
+}
+
 function stripPrivateCmsFields(cms: Record<string, unknown>): Record<string, unknown> {
   const clone: Record<string, unknown> = { ...cms };
   clone.submissions = [];
@@ -199,6 +290,8 @@ function sanitizeExtension(mime: string, fileName?: string): string {
     'video/x-m4v': 'm4v',
     'video/ogg': 'ogv',
     'application/pdf': 'pdf',
+    'application/msword': 'doc',
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
   };
   if (mimeMap[mime]) return mimeMap[mime];
   const ext = (fileName || '').split('.').pop()?.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -222,6 +315,8 @@ function mimeFromExtension(key: string): string {
     m4v: 'video/x-m4v',
     ogv: 'video/ogg',
     pdf: 'application/pdf',
+    doc: 'application/msword',
+    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   };
   return (ext && map[ext]) || 'application/octet-stream';
 }
@@ -260,11 +355,13 @@ async function startServer() {
   app.use('/api/auth', express.json({ limit: '32kb' }));
   app.use('/api/submissions', express.json({ limit: '128kb' }));
 
+  const runtimeMode = IS_PROD ? 'self-hosted' : 'local-preview';
+
   // 1. Health check
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      runtime: 'local-preview',
+      runtime: runtimeMode,
       kvBound: true,
       r2Bound: true,
     });
@@ -278,7 +375,7 @@ async function startServer() {
         mode: 'env',
         kvBound: true,
         r2Bound: true,
-        runtime: 'local-preview',
+        runtime: runtimeMode,
       });
       return;
     }
@@ -289,7 +386,7 @@ async function startServer() {
         mode: 'claimed',
         kvBound: true,
         r2Bound: true,
-        runtime: 'local-preview',
+        runtime: runtimeMode,
       });
       return;
     }
@@ -298,7 +395,7 @@ async function startServer() {
       mode: 'setup-required',
       kvBound: true,
       r2Bound: true,
-      runtime: 'local-preview',
+      runtime: runtimeMode,
     });
   });
 
@@ -501,7 +598,90 @@ async function startServer() {
   app.put('/api/cms', requireAdmin, handleSaveCms);
   app.post('/api/cms', requireAdmin, handleSaveCms);
 
-  // 9. Public Visitor Form Submission
+  // 9a. Public Visitor Form Attachment Upload (rate-limited, strict allowlist, max 10 MB)
+  app.post(
+    '/api/submissions/attachment',
+    express.raw({ type: '*/*', limit: `${MAX_ATTACHMENT_BYTES}` }),
+    (req, res) => {
+      const ip = req.ip || 'local';
+      const throttle = checkAttachmentThrottle(ip);
+      if (!throttle.allowed) {
+        res.setHeader('Retry-After', String(throttle.retryAfterSec || 300));
+        res.status(429).json({ error: 'Too many file uploads. Please wait a few minutes.' });
+        return;
+      }
+
+      let fileNameHeader = 'attachment';
+      try {
+        fileNameHeader = decodeURIComponent(String(req.headers['x-file-name'] || 'attachment'));
+      } catch {
+        fileNameHeader = String(req.headers['x-file-name'] || 'attachment');
+      }
+      const safeOriginalName = sanitizeDownloadName(fileNameHeader);
+
+      let contentType = (req.headers['content-type'] || '')
+        .split(';')[0]
+        .trim()
+        .toLowerCase();
+      if (!contentType || contentType === 'application/octet-stream') {
+        contentType = mimeFromExtension(safeOriginalName);
+      }
+      if (!ALLOWED_ATTACHMENT_MIMES.has(contentType)) {
+        res.status(415).json({
+          error: 'Unsupported attachment type. Please upload a PDF, JPG, PNG, WebP, GIF, or Word document.',
+        });
+        return;
+      }
+
+      const buffer = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (buffer.length === 0 || buffer.length > MAX_ATTACHMENT_BYTES) {
+        res.status(413).json({ error: 'Attachment must be between 1 byte and 10 MB.' });
+        return;
+      }
+
+      const ext = sanitizeExtension(contentType, safeOriginalName);
+      const key = `att_${Date.now().toString(36)}_${crypto.randomBytes(6).toString('hex')}.${ext}`;
+      const targetPath = path.resolve(ATTACHMENTS_DIR, key);
+      if (!targetPath.startsWith(ATTACHMENTS_DIR + path.sep)) {
+        res.status(400).json({ error: 'Invalid attachment target path.' });
+        return;
+      }
+
+      ensureDataDirs();
+      fs.writeFileSync(targetPath, buffer);
+      res.status(201).json({
+        ok: true,
+        key,
+        url: `/api/submissions/attachment/${key}`,
+        fileName: safeOriginalName,
+        mimeType: contentType,
+        sizeBytes: buffer.length,
+      });
+    }
+  );
+
+  // 9b. Admin-Only Private Attachment Download (never publicly readable)
+  app.get('/api/submissions/attachment/:key', requireAdmin, (req, res) => {
+    const key = req.params.key;
+    if (!SAFE_KEY_REGEX.test(key) || !key.startsWith('att_') || key.includes('..')) {
+      res.status(400).json({ error: 'Invalid attachment key.' });
+      return;
+    }
+    const targetPath = path.resolve(ATTACHMENTS_DIR, key);
+    if (!targetPath.startsWith(ATTACHMENTS_DIR + path.sep) || !fs.existsSync(targetPath)) {
+      res.status(404).json({ error: 'Attachment file not found.' });
+      return;
+    }
+    const mime = mimeFromExtension(key);
+    res.setHeader('Content-Type', mime);
+    res.setHeader('Content-Disposition', `attachment; filename="${sanitizeDownloadName(key)}"`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    res.sendFile(targetPath);
+  });
+
+  // 9c. Public Visitor Form Submission
   app.post('/api/submissions', (req, res) => {
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body.formId !== 'string' || typeof body.formName !== 'string') {
@@ -519,6 +699,7 @@ async function startServer() {
       cleanFields[String(k).slice(0, 80)] = String(v ?? '').slice(0, 4000);
       count++;
     }
+    const attachments = sanitizeSubmissionAttachments(body.attachments);
 
     const submission = {
       id:
@@ -536,6 +717,7 @@ async function startServer() {
           : 'mailto',
       deliveryNote: String(body.deliveryNote || '').slice(0, 400),
       payload: cleanFields,
+      ...(attachments.length > 0 ? { attachments } : {}),
     };
 
     const existing = readJsonFile<unknown[]>(SUBMISSIONS_FILE) || [];
@@ -563,7 +745,26 @@ async function startServer() {
   });
 
   app.delete('/api/submissions/:id', requireAdmin, (req, res) => {
-    const existing = readJsonFile<Array<{ id: string }>>(SUBMISSIONS_FILE) || [];
+    const existing =
+      readJsonFile<Array<{ id: string; attachments?: StoredSubmissionAttachment[] }>>(
+        SUBMISSIONS_FILE
+      ) || [];
+    const removed = existing.find((s) => s.id === req.params.id);
+    if (removed?.attachments) {
+      for (const att of removed.attachments) {
+        const match = SAFE_ATTACHMENT_URL_REGEX.exec(att.url || '');
+        if (match?.[1]) {
+          const filePath = path.resolve(ATTACHMENTS_DIR, match[1]);
+          if (filePath.startsWith(ATTACHMENTS_DIR + path.sep) && fs.existsSync(filePath)) {
+            try {
+              fs.unlinkSync(filePath);
+            } catch {
+              // ignore cleanup errors
+            }
+          }
+        }
+      }
+    }
     writeJsonFile(
       SUBMISSIONS_FILE,
       existing.filter((s) => s.id !== req.params.id)

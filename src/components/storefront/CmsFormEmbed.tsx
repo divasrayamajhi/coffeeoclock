@@ -1,12 +1,25 @@
 import React, { useState } from 'react';
-import { Check, CheckCircle2, Copy, ExternalLink } from 'lucide-react';
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  Paperclip,
+  Upload,
+  X,
+} from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
-import { FormDefinition } from '../../types/cms';
+import { FormDefinition, FormSubmissionAttachment } from '../../types/cms';
+import { uploadSubmissionAttachmentApi } from '../../utils/apiClient';
+import { formatBytes } from '../../utils/mediaOptimizer';
 import { buildMailtoHref, createId } from '../../utils/mediaUtils';
 import { ScrollReveal } from '../ScrollMotion';
 
 interface CmsFormEmbedProps {
   formId?: string;
+  customForm?: FormDefinition;
+  sectionId?: string;
   eyebrow?: string;
   heading?: string;
   contextTitle?: string; // e.g., individual Event title auto-attached to submission
@@ -15,8 +28,12 @@ interface CmsFormEmbedProps {
   panelClassName?: string;
 }
 
+const DEFAULT_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,.gif,.doc,.docx';
+
 export function CmsFormEmbed({
   formId,
+  customForm,
+  sectionId,
   eyebrow,
   heading,
   contextTitle,
@@ -29,9 +46,11 @@ export function CmsFormEmbed({
   const activeForms = data.forms.filter((f) => f.active);
 
   const initialForm =
-    activeForms.find((f) => f.id === formId) || activeForms[0] || null;
+    customForm || activeForms.find((f) => f.id === formId) || activeForms[0] || null;
   const [selectedId, setSelectedId] = useState<string>(initialForm?.id || '');
   const [values, setValues] = useState<Record<string, string>>({});
+  const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
   const [receipt, setReceipt] = useState<{
@@ -39,27 +58,96 @@ export function CmsFormEmbed({
     mailtoHref: string;
     note: string;
     payload: Record<string, string>;
+    attachments: FormSubmissionAttachment[];
   } | null>(null);
 
-  const form = activeForms.find((f) => f.id === selectedId) || initialForm;
-  if (!form) return null;
+  const form = customForm || activeForms.find((f) => f.id === selectedId) || initialForm;
+  if (!form || !form.active) return null;
 
-  const showSwitcher = !formId || formId === 'form-general';
+  const showSwitcher = !customForm && (!formId || formId === 'form-general');
+
+  const handleFileChange = (
+    fieldName: string,
+    maxSizeMb: number | undefined,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    setFormError(null);
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const limitMb = Math.min(10, Math.max(1, maxSizeMb || 10));
+    if (file.size > limitMb * 1024 * 1024) {
+      setFormError(`"${file.name}" is larger than the ${limitMb} MB limit.`);
+      return;
+    }
+    setSelectedFiles((prev) => ({ ...prev, [fieldName]: file }));
+  };
+
+  const handleRemoveFile = (fieldName: string) => {
+    setSelectedFiles((prev) => {
+      const next = { ...prev };
+      delete next[fieldName];
+      return next;
+    });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setFormError(null);
+
+    // Validate required file fields explicitly
+    for (const f of form.fields) {
+      if (f.type === 'file' && f.required && !selectedFiles[f.name]) {
+        setFormError(`Please attach a file for "${f.label}".`);
+        return;
+      }
+    }
+
     setSubmitting(true);
 
     const payload: Record<string, string> = {};
     if (contextTitle) {
       payload.eventPage = contextTitle;
     }
+
+    const uploadedAttachments: FormSubmissionAttachment[] = [];
+
     for (const f of form.fields) {
-      payload[f.name] = (values[f.name] || '').trim();
+      if (f.type === 'file') {
+        const file = selectedFiles[f.name];
+        if (file) {
+          const uploadRes = await uploadSubmissionAttachmentApi(file);
+          if (!uploadRes.ok || !uploadRes.url) {
+            setFormError(uploadRes.error || `Could not upload "${file.name}". Please try again.`);
+            setSubmitting(false);
+            return;
+          }
+          const att: FormSubmissionAttachment = {
+            id: createId('att'),
+            fieldName: f.name,
+            label: f.label,
+            fileName: uploadRes.fileName || file.name,
+            mimeType: uploadRes.mimeType || file.type || 'application/octet-stream',
+            sizeBytes: uploadRes.sizeBytes ?? file.size,
+            url: uploadRes.url,
+          };
+          uploadedAttachments.push(att);
+          payload[f.name] = `${att.fileName} (${formatBytes(att.sizeBytes)})`;
+        } else {
+          payload[f.name] = '';
+        }
+      } else {
+        payload[f.name] = (values[f.name] || '').trim();
+      }
     }
 
     const mailtoHref = buildMailtoHref(form, payload);
-    let note = `Saved in CMS Inbox and redirected to ${form.targetEmail}`;
+    let note =
+      uploadedAttachments.length > 0
+        ? `Saved in Admin Inbox with ${uploadedAttachments.length} attachment${
+            uploadedAttachments.length > 1 ? 's' : ''
+          } and routed to ${form.targetEmail}.`
+        : `Saved in Admin Inbox and redirected to ${form.targetEmail}`;
 
     try {
       if (form.deliveryMode === 'formsubmit') {
@@ -77,7 +165,7 @@ export function CmsFormEmbed({
         );
         note = res.ok
           ? `Dispatched via FormSubmit email relay to ${form.targetEmail}.`
-          : `Saved in CMS Inbox. Email relay returned ${res.status}; use the direct email link below.`;
+          : `Saved in Admin Inbox. Email relay returned ${res.status}; use the direct email link below.`;
       } else if (form.deliveryMode === 'webhook' && form.webhookUrl?.trim()) {
         const res = await fetch(form.webhookUrl.trim(), {
           method: 'POST',
@@ -88,12 +176,18 @@ export function CmsFormEmbed({
             targetEmail: form.targetEmail,
             submittedAt: new Date().toISOString(),
             fields: payload,
+            attachments: uploadedAttachments.map((a) => ({
+              label: a.label,
+              fileName: a.fileName,
+              sizeBytes: a.sizeBytes,
+            })),
           }),
         });
         note = res.ok
           ? `Delivered to custom webhook & logged for ${form.targetEmail}.`
-          : `Saved in CMS Inbox (webhook status ${res.status}).`;
-      } else {
+          : `Saved in Admin Inbox (webhook status ${res.status}).`;
+      } else if (uploadedAttachments.length === 0) {
+        // Only auto-trigger mailto redirect when no binary attachments were uploaded so visitors see confirmation clearly
         const a = document.createElement('a');
         a.href = mailtoHref;
         a.style.display = 'none';
@@ -102,7 +196,7 @@ export function CmsFormEmbed({
         document.body.removeChild(a);
       }
     } catch {
-      note = `Saved in CMS Inbox. Click "Open Email Client" below to send directly to ${form.targetEmail}.`;
+      note = `Saved in Admin Inbox. Click "Open Email Client" below to send directly to ${form.targetEmail}.`;
     }
 
     addSubmission({
@@ -115,10 +209,18 @@ export function CmsFormEmbed({
       deliveryMethod: form.deliveryMode,
       deliveryNote: note,
       payload,
+      ...(uploadedAttachments.length > 0 ? { attachments: uploadedAttachments } : {}),
     });
 
-    setReceipt({ form, mailtoHref, note, payload });
+    setReceipt({
+      form,
+      mailtoHref,
+      note,
+      payload,
+      attachments: uploadedAttachments,
+    });
     setValues({});
+    setSelectedFiles({});
     setSubmitting(false);
   };
 
@@ -127,7 +229,7 @@ export function CmsFormEmbed({
     : 'w-full px-4 py-3 text-sm rounded-[12px] bg-black/[0.03] border border-black/15 focus:outline-none focus:bg-white';
 
   return (
-    <section className={panelClassName} style={panelStyle}>
+    <section id={sectionId} className={panelClassName} style={panelStyle}>
       <ScrollReveal className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12">
         <div className="lg:col-span-5">
           {eyebrow && (
@@ -152,7 +254,10 @@ export function CmsFormEmbed({
             style={{ color: isDark ? 'rgba(255,255,255,0.58)' : theme.mutedTextColor }}
           >
             Directs to{' '}
-            <span className="font-mono font-medium" style={{ color: isDark ? '#FFFFFF' : theme.textColor }}>
+            <span
+              className="font-mono font-medium"
+              style={{ color: isDark ? '#FFFFFF' : theme.textColor }}
+            >
               {form.targetEmail}
             </span>
           </p>
@@ -168,6 +273,7 @@ export function CmsFormEmbed({
                     onClick={() => {
                       setSelectedId(f.id);
                       setReceipt(null);
+                      setFormError(null);
                     }}
                     className="px-3.5 py-1.5 text-xs font-medium rounded-full border transition-colors cursor-pointer"
                     style={
@@ -204,7 +310,7 @@ export function CmsFormEmbed({
                   style={{ color: isDark ? '#B7D8C9' : theme.accentColor }}
                 />
                 <div>
-                  <h3 className="font-editorial text-2xl font-medium">Inquiry Recorded</h3>
+                  <h3 className="font-editorial text-2xl font-medium">Registration Received</h3>
                   <p
                     className="text-sm mt-1"
                     style={{ color: isDark ? 'rgba(255,255,255,0.78)' : theme.mutedTextColor }}
@@ -212,6 +318,21 @@ export function CmsFormEmbed({
                     {receipt.form.successMessage}
                   </p>
                   <p className="text-xs opacity-75 mt-2">{receipt.note}</p>
+                  {receipt.attachments.length > 0 && (
+                    <div className="mt-3 space-y-1">
+                      {receipt.attachments.map((att) => (
+                        <div
+                          key={att.id}
+                          className="inline-flex items-center gap-1.5 text-xs font-mono opacity-80 mr-3"
+                        >
+                          <Paperclip className="w-3.5 h-3.5" />
+                          <span>
+                            {att.fileName} ({formatBytes(att.sizeBytes)})
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               </div>
 
@@ -244,22 +365,35 @@ export function CmsFormEmbed({
                   className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs rounded-full border border-current/25 cursor-pointer"
                 >
                   {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copied ? 'Copied' : 'Copy Message'}</span>
+                  <span>{copied ? 'Copied' : 'Copy Details'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => setReceipt(null)}
                   className="text-xs underline underline-offset-4 opacity-75 hover:opacity-100 cursor-pointer"
                 >
-                  New Inquiry
+                  Submit Another
                 </button>
               </div>
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-5">
+              {formError && (
+                <div className="flex items-start gap-2.5 p-3.5 rounded-[12px] text-xs bg-[#FEF2F2] text-[#991B1B] border border-[#FECACA]">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{formError}</span>
+                </div>
+              )}
+
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
                 {form.fields.map((field) => {
-                  const full = field.type === 'textarea' || field.type === 'select';
+                  const full =
+                    field.type === 'textarea' ||
+                    field.type === 'select' ||
+                    field.type === 'file';
+                  const pickedFile = field.type === 'file' ? selectedFiles[field.name] : undefined;
+                  const maxMb = Math.min(10, Math.max(1, field.maxSizeMb || 10));
+
                   return (
                     <div key={field.id} className={full ? 'sm:col-span-2' : ''}>
                       <label className="block text-xs font-medium opacity-80 mb-1.5">
@@ -270,6 +404,7 @@ export function CmsFormEmbed({
                           </span>
                         )}
                       </label>
+
                       {field.type === 'textarea' ? (
                         <textarea
                           rows={4}
@@ -297,6 +432,74 @@ export function CmsFormEmbed({
                             </option>
                           ))}
                         </select>
+                      ) : field.type === 'file' ? (
+                        <div
+                          className={`rounded-[12px] border border-dashed p-4 transition-colors ${
+                            isDark
+                              ? 'border-white/25 bg-white/5'
+                              : 'border-black/20 bg-black/[0.02]'
+                          }`}
+                        >
+                          {pickedFile ? (
+                            <div className="flex items-center justify-between gap-3">
+                              <div className="flex items-center gap-2.5 min-w-0">
+                                <Paperclip
+                                  className="w-4 h-4 shrink-0"
+                                  style={{ color: isDark ? '#B7D8C9' : theme.accentColor }}
+                                />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-medium truncate">
+                                    {pickedFile.name}
+                                  </div>
+                                  <div className="text-[11px] font-mono opacity-65">
+                                    {formatBytes(pickedFile.size)}
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => handleRemoveFile(field.name)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] rounded-full border border-current/20 hover:opacity-80 cursor-pointer shrink-0"
+                              >
+                                <X className="w-3 h-3" />
+                                <span>Remove</span>
+                              </button>
+                            </div>
+                          ) : (
+                            <label className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 cursor-pointer">
+                              <div className="flex items-start gap-3">
+                                <Upload
+                                  className="w-4 h-4 shrink-0 mt-0.5"
+                                  style={{ color: isDark ? '#B7D8C9' : theme.accentColor }}
+                                />
+                                <div>
+                                  <div className="text-xs font-medium">
+                                    {field.placeholder ||
+                                      'Attach file (payment receipt, ID, or document)'}
+                                  </div>
+                                  <div className="text-[11px] opacity-65 mt-0.5">
+                                    PDF, JPG, PNG, WebP, GIF, or Word · Max {maxMb} MB
+                                  </div>
+                                </div>
+                              </div>
+                              <span
+                                className="inline-flex items-center justify-center px-3.5 py-1.5 text-xs font-semibold rounded-full shrink-0"
+                                style={{
+                                  backgroundColor: isDark ? '#FFFFFF' : theme.accentColor,
+                                  color: isDark ? '#131509' : '#FFFFFF',
+                                }}
+                              >
+                                Choose File
+                              </span>
+                              <input
+                                type="file"
+                                accept={field.accept || DEFAULT_ACCEPT}
+                                onChange={(e) => handleFileChange(field.name, field.maxSizeMb, e)}
+                                className="hidden"
+                              />
+                            </label>
+                          )}
+                        </div>
                       ) : (
                         <input
                           type={field.type}
@@ -318,13 +521,13 @@ export function CmsFormEmbed({
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-7 py-3 text-xs font-semibold rounded-full transition-opacity hover:opacity-90 cursor-pointer"
+                  className="px-7 py-3 text-xs font-semibold rounded-full transition-opacity hover:opacity-90 disabled:opacity-60 cursor-pointer"
                   style={{
                     backgroundColor: isDark ? '#FFFFFF' : theme.accentColor,
                     color: isDark ? '#131509' : '#FFFFFF',
                   }}
                 >
-                  {submitting ? 'Sending...' : form.submitLabel}
+                  {submitting ? 'Submitting...' : form.submitLabel}
                 </button>
               </div>
             </form>
