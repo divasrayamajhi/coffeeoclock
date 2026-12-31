@@ -11,17 +11,34 @@ import { AdminPage } from './components/admin/AdminPage';
 import { useResolvedMediaUrl } from './utils/mediaStore';
 import { DEFAULT_CMS_DATA } from './data/defaultCmsData';
 
-function readRouteFromLocation(): string {
-  const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
-  if (pathname === '/admin') return '/admin';
+function normalizeCleanRoute(rawPath: string): string {
+  const [pathPart, queryPart] = rawPath.split('?');
+  const withSlash =
+    !pathPart || pathPart === '/'
+      ? '/'
+      : pathPart.startsWith('/')
+      ? pathPart
+      : `/${pathPart}`;
+  const trimmed = withSlash.length > 1 ? withSlash.replace(/\/+$/, '') : withSlash;
+  return queryPart ? `${trimmed}?${queryPart}` : trimmed;
+}
 
-  const hash = window.location.hash.replace(/^#/, '');
-  if (hash) {
-    const cleanHash = hash.startsWith('/') ? hash : `/${hash}`;
-    return cleanHash.replace(/\/+$/, '') || '/';
+function readRouteFromLocation(): string {
+  // Transparently upgrade any legacy /#/path bookmarks into clean /path URLs
+  const rawHash = window.location.hash.replace(/^#/, '');
+  if (rawHash.startsWith('/')) {
+    const cleanFromHash = normalizeCleanRoute(rawHash);
+    try {
+      window.history.replaceState(null, '', cleanFromHash);
+    } catch {
+      // ignore history errors in sandboxed iframes
+    }
+    return cleanFromHash;
   }
 
-  return pathname;
+  const pathname = window.location.pathname || '/';
+  const search = window.location.search || '';
+  return normalizeCleanRoute(`${pathname}${search}`);
 }
 
 function CoffeeOClockApp() {
@@ -41,40 +58,33 @@ function CoffeeOClockApp() {
       setCurrentPath(readRouteFromLocation());
       window.scrollTo({ top: 0, behavior: 'auto' });
     };
-    window.addEventListener('hashchange', syncRoute);
     window.addEventListener('popstate', syncRoute);
+    window.addEventListener('hashchange', syncRoute);
     return () => {
-      window.removeEventListener('hashchange', syncRoute);
       window.removeEventListener('popstate', syncRoute);
+      window.removeEventListener('hashchange', syncRoute);
     };
   }, []);
 
   const navigateTo = (targetPath: string) => {
-    const raw =
-      !targetPath || targetPath === '/'
-        ? '/'
-        : targetPath.startsWith('/')
-        ? targetPath
-        : `/${targetPath}`;
-    const normalized = raw.length > 1 ? raw.replace(/\/+$/, '') : raw;
-
+    const normalized = normalizeCleanRoute(targetPath);
     setCurrentPath(normalized);
 
-    if (normalized === '/admin') {
-      window.history.pushState(null, '', '/admin');
-    } else {
-      const nextUrl = normalized === '/' ? '/' : `/#${normalized}`;
-      if (window.location.pathname !== '/') {
-        window.history.pushState(null, '', nextUrl);
-      } else {
-        window.location.hash = normalized === '/' ? '' : normalized;
+    const currentFull = normalizeCleanRoute(
+      `${window.location.pathname || '/'}${window.location.search || ''}`
+    );
+    if (currentFull !== normalized || window.location.hash) {
+      try {
+        window.history.pushState(null, '', normalized);
+      } catch {
+        // ignore history errors
       }
     }
 
     window.scrollTo({ top: 0, behavior: 'auto' });
   };
 
-  // Dedicated standalone Admin Panel page (/admin or #/admin)
+  // Dedicated standalone Admin Panel page (/admin)
   if (currentPath === '/admin') {
     return (
       <AdminPage
@@ -101,10 +111,19 @@ function CoffeeOClockApp() {
       ? DEFAULT_CMS_DATA.pages.find((p) => p.slug === '/products') || null
       : null;
 
+  const menuAliasPage =
+    cleanPath === '/menu'
+      ? data.pages.find((p) => p.slug === '/house-menu' && p.published) ||
+        DEFAULT_CMS_DATA.pages.find((p) => p.slug === '/house-menu') ||
+        null
+      : null;
+
   const matchedPage =
     cleanPath === '/' || matchedEvent
       ? null
-      : data.pages.find((p) => p.slug === cleanPath && p.published) || fallbackProductsPage;
+      : data.pages.find((p) => p.slug === cleanPath && p.published) ||
+        menuAliasPage ||
+        fallbackProductsPage;
 
   const patternClass =
     theme.backgroundPattern === 'dots'

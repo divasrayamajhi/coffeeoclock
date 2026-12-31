@@ -1,5 +1,15 @@
-import React, { useMemo, useState } from 'react';
-import { Download, Mail, Paperclip, Plus, Trash2, ExternalLink } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  Mail,
+  Paperclip,
+  Plus,
+  Send,
+  Server,
+  Trash2,
+} from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import {
   FormDefinition,
@@ -8,7 +18,12 @@ import {
   FormFieldType,
   FormSubmission,
 } from '../../types/cms';
-import { downloadSubmissionAttachmentApi } from '../../utils/apiClient';
+import {
+  downloadSubmissionAttachmentApi,
+  fetchSmtpStatusApi,
+  sendSmtpTestEmailApi,
+  SmtpStatusResponse,
+} from '../../utils/apiClient';
 import { formatBytes } from '../../utils/mediaOptimizer';
 import { buildMailtoHref, createId } from '../../utils/mediaUtils';
 
@@ -19,8 +34,50 @@ export function FormsManager() {
   const [statusFilter, setStatusFilter] = useState<'all' | FormSubmission['status']>('all');
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [smtpStatus, setSmtpStatus] = useState<SmtpStatusResponse | null>(null);
+  const [testEmailTo, setTestEmailTo] = useState('info@coffeeoclocknepal.com');
+  const [testSending, setTestSending] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchSmtpStatusApi().then((res) => {
+      if (!active || !res) return;
+      setSmtpStatus(res);
+      if (res.user) setTestEmailTo(res.user);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const unreadCount = data.submissions.filter((s) => s.status === 'new').length;
+  const nonSmtpCount = data.forms.filter((f) => f.deliveryMode !== 'smtp').length;
+
+  const handleSwitchAllToSmtp = () => {
+    for (const f of data.forms) {
+      if (f.deliveryMode !== 'smtp') {
+        upsertForm({ ...f, deliveryMode: 'smtp' });
+      }
+    }
+    setTestResult({
+      ok: true,
+      text: 'All forms are now configured to send via SMTP (mail.coffeeoclocknepal.com:465 SSL).',
+    });
+  };
+
+  const handleSendTestEmail = async () => {
+    setTestSending(true);
+    setTestResult(null);
+    const res = await sendSmtpTestEmailApi(testEmailTo.trim() || undefined);
+    setTestSending(false);
+    setTestResult({
+      ok: res.ok,
+      text: res.ok
+        ? res.message || `Test email sent to ${testEmailTo}.`
+        : res.error || 'Could not send test email.',
+    });
+  };
 
   const filteredSubmissions = useMemo(() => {
     return data.submissions.filter((s) =>
@@ -38,8 +95,8 @@ export function FormsManager() {
       ccEmail: '',
       subjectPrefix: '[Coffee O’Clock]',
       submitLabel: 'Submit Form',
-      successMessage: 'Thank you. Your inquiry has been recorded and routed to our team.',
-      deliveryMode: 'mailto',
+      successMessage: 'Thank you. Your inquiry has been sent to our team.',
+      deliveryMode: 'smtp',
       webhookUrl: '',
       active: true,
       fields: [
@@ -190,6 +247,110 @@ export function FormsManager() {
         </div>
       </div>
 
+      {/* SMTP Mail Server Configuration & Diagnostics */}
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFECE6]">
+          <div className="flex items-center gap-2">
+            <Server className="w-4 h-4 text-[#07503F]" />
+            <div>
+              <h3 className="text-sm font-semibold text-[#171412]">
+                SMTP Mail Server (All Website Forms)
+              </h3>
+              <p className="text-[11px] text-[#6B635B]">
+                Server-side email dispatch with automatic attachment delivery via SSL/TLS.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {nonSmtpCount > 0 && (
+              <button
+                type="button"
+                onClick={handleSwitchAllToSmtp}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#07503F] hover:opacity-90 rounded-md cursor-pointer"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Switch All Forms to SMTP ({nonSmtpCount})</span>
+              </button>
+            )}
+            <span
+              className={`text-[11px] font-mono px-2.5 py-1 rounded ${
+                smtpStatus?.configured
+                  ? 'bg-[#E6EEE5] text-[#07503F]'
+                  : 'bg-[#FEF3C7] text-[#92400E]'
+              }`}
+            >
+              {smtpStatus?.configured
+                ? 'SMTP Ready'
+                : 'Set SMTP_PASS in server .env'}
+            </span>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+          <div className="p-3 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Username / From</div>
+            <div className="font-mono font-semibold text-[#171412] mt-1 break-all">
+              {smtpStatus?.user || 'info@coffeeoclocknepal.com'}
+            </div>
+          </div>
+          <div className="p-3 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Outgoing Server (SMTP)</div>
+            <div className="font-mono font-semibold text-[#171412] mt-1">
+              {smtpStatus?.host || 'mail.coffeeoclocknepal.com'} : {smtpStatus?.port || 465} (SSL)
+            </div>
+          </div>
+          <div className="p-3 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Incoming Reference</div>
+            <div className="font-mono font-semibold text-[#171412] mt-1">
+              IMAP {smtpStatus?.imapPort || 993} · POP3 {smtpStatus?.pop3Port || 995}
+            </div>
+          </div>
+          <div className="p-3 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
+            <div className="text-[#6B635B]">Email Password</div>
+            <div className="font-mono font-semibold text-[#07503F] mt-1">
+              {smtpStatus?.configured
+                ? 'Loaded from SMTP_PASS'
+                : 'Missing SMTP_PASS env'}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          <input
+            type="email"
+            value={testEmailTo}
+            onChange={(e) => setTestEmailTo(e.target.value)}
+            placeholder="info@coffeeoclocknepal.com"
+            className="w-64 px-3 py-1.5 text-xs font-mono border border-[#DCD6CC] rounded-md bg-[#FAFAF8] focus:bg-white focus:outline-none focus:border-[#07503F]"
+          />
+          <button
+            type="button"
+            disabled={testSending}
+            onClick={handleSendTestEmail}
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#171412] hover:bg-[#07503F] disabled:opacity-60 rounded-md cursor-pointer"
+          >
+            <Send className="w-3.5 h-3.5" />
+            <span>{testSending ? 'Sending Test...' : 'Send SMTP Test Email'}</span>
+          </button>
+          <span className="text-[11px] text-[#6B635B]">
+            Password is stored securely in server <span className="font-mono">.env</span> (<span className="font-mono">SMTP_PASS</span>), never in browser code.
+          </span>
+        </div>
+
+        {testResult && (
+          <p
+            className={`text-xs px-3 py-2 rounded-md border ${
+              testResult.ok
+                ? 'bg-[#E6EEE5]/70 text-[#07503F] border-[#07503F]/20'
+                : 'bg-[#FEF2F2] text-[#991B1B] border-[#FECACA]'
+            }`}
+          >
+            {testResult.text}
+          </p>
+        )}
+      </div>
+
       {subTab === 'builder' ? (
         editingForm ? (
           <form
@@ -264,6 +425,7 @@ export function FormsManager() {
                   }
                   className="w-full px-3 py-2 text-sm border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
                 >
+                  <option value="smtp">SMTP Mail Server (mail.coffeeoclocknepal.com:465 SSL)</option>
                   <option value="mailto">Direct Email Client Redirect (mailto:)</option>
                   <option value="formsubmit">FormSubmit.co Direct Email Relay</option>
                   <option value="webhook">Custom Webhook POST (Zapier / Make / API)</option>
@@ -475,7 +637,9 @@ export function FormsManager() {
                     <span>{form.fields.length} fields</span>
                     <span aria-hidden="true">·</span>
                     <span className="capitalize">
-                      {form.deliveryMode === 'mailto'
+                      {form.deliveryMode === 'smtp'
+                        ? 'SMTP (mail.coffeeoclocknepal.com:465)'
+                        : form.deliveryMode === 'mailto'
                         ? 'Direct Email Redirect'
                         : form.deliveryMode === 'formsubmit'
                         ? 'FormSubmit Relay'

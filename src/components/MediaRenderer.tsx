@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Coffee, Film } from 'lucide-react';
 import { getVideoEmbedUrl } from '../utils/mediaUtils';
 import { useResolvedMediaUrl } from '../utils/mediaStore';
+import { getActiveCompressionSettings } from '../utils/mediaOptimizer';
 
 interface MediaRendererProps {
   src: string;
@@ -14,6 +15,7 @@ interface MediaRendererProps {
   muted?: boolean;
   loop?: boolean;
   backgroundVideo?: boolean;
+  priority?: boolean;
   fallbackTitle?: string;
 }
 
@@ -45,6 +47,7 @@ export function MediaRenderer({
   muted = true,
   loop = true,
   backgroundVideo = false,
+  priority = false,
   fallbackTitle,
 }: MediaRendererProps) {
   const resolvedSrc = useResolvedMediaUrl(src);
@@ -363,6 +366,8 @@ export function MediaRenderer({
     );
   }
 
+  const lazyEnabled = !priority && getActiveCompressionSettings().lazyLoadImages !== false;
+
   return (
     <img
       src={resolvedSrc}
@@ -370,7 +375,8 @@ export function MediaRenderer({
       referrerPolicy="no-referrer"
       onError={() => setImgFailed(true)}
       className={className}
-      loading="lazy"
+      loading={lazyEnabled ? 'lazy' : 'eager'}
+      decoding="async"
     />
   );
 }

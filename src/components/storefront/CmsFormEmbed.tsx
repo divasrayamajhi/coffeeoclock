@@ -11,8 +11,8 @@ import {
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import { FormDefinition, FormSubmissionAttachment } from '../../types/cms';
-import { uploadSubmissionAttachmentApi } from '../../utils/apiClient';
-import { formatBytes } from '../../utils/mediaOptimizer';
+import { submitPublicFormApi, uploadSubmissionAttachmentApi } from '../../utils/apiClient';
+import { compressAttachmentFile, formatBytes } from '../../utils/mediaOptimizer';
 import { buildMailtoHref, createId } from '../../utils/mediaUtils';
 import { ScrollReveal } from '../ScrollMotion';
 
@@ -49,7 +49,10 @@ export function CmsFormEmbed({
     customForm || activeForms.find((f) => f.id === formId) || activeForms[0] || null;
   const [selectedId, setSelectedId] = useState<string>(initialForm?.id || '');
   const [values, setValues] = useState<Record<string, string>>({});
-  const [selectedFiles, setSelectedFiles] = useState<Record<string, File>>({});
+  const [selectedFiles, setSelectedFiles] = useState<
+    Record<string, { file: File; note?: string }>
+  >({});
+  const [compressingField, setCompressingField] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -57,6 +60,7 @@ export function CmsFormEmbed({
     form: FormDefinition;
     mailtoHref: string;
     note: string;
+    smtpSent?: boolean;
     payload: Record<string, string>;
     attachments: FormSubmissionAttachment[];
   } | null>(null);
@@ -66,21 +70,45 @@ export function CmsFormEmbed({
 
   const showSwitcher = !customForm && (!formId || formId === 'form-general');
 
-  const handleFileChange = (
+  const handleFileChange = async (
     fieldName: string,
     maxSizeMb: number | undefined,
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     setFormError(null);
-    const file = e.target.files?.[0];
+    const rawFile = e.target.files?.[0];
     e.target.value = '';
-    if (!file) return;
+    if (!rawFile) return;
+
+    // Allow slightly larger raw camera photos before client-side compression shrinks them
     const limitMb = Math.min(10, Math.max(1, maxSizeMb || 10));
-    if (file.size > limitMb * 1024 * 1024) {
-      setFormError(`"${file.name}" is larger than the ${limitMb} MB limit.`);
+    const isImage = /^image\/(jpeg|jpg|png|webp)$/i.test(rawFile.type);
+    if (!isImage && rawFile.size > limitMb * 1024 * 1024) {
+      setFormError(`"${rawFile.name}" is larger than the ${limitMb} MB limit.`);
       return;
     }
-    setSelectedFiles((prev) => ({ ...prev, [fieldName]: file }));
+    if (rawFile.size > 25 * 1024 * 1024) {
+      setFormError(`"${rawFile.name}" exceeds the 25 MB maximum file size.`);
+      return;
+    }
+
+    setCompressingField(fieldName);
+    try {
+      const result = await compressAttachmentFile(rawFile);
+      if (result.file.size > limitMb * 1024 * 1024) {
+        setFormError(`"${rawFile.name}" is larger than the ${limitMb} MB limit.`);
+        return;
+      }
+      setSelectedFiles((prev) => ({
+        ...prev,
+        [fieldName]: {
+          file: result.file,
+          note: result.compressed ? result.summary : undefined,
+        },
+      }));
+    } finally {
+      setCompressingField(null);
+    }
   };
 
   const handleRemoveFile = (fieldName: string) => {
@@ -114,7 +142,8 @@ export function CmsFormEmbed({
 
     for (const f of form.fields) {
       if (f.type === 'file') {
-        const file = selectedFiles[f.name];
+        const picked = selectedFiles[f.name];
+        const file = picked?.file;
         if (file) {
           const uploadRes = await uploadSubmissionAttachmentApi(file);
           if (!uploadRes.ok || !uploadRes.url) {
@@ -147,10 +176,49 @@ export function CmsFormEmbed({
         ? `Saved in Admin Inbox with ${uploadedAttachments.length} attachment${
             uploadedAttachments.length > 1 ? 's' : ''
           } and routed to ${form.targetEmail}.`
-        : `Saved in Admin Inbox and redirected to ${form.targetEmail}`;
+        : `Saved in Admin Inbox and routed to ${form.targetEmail}.`;
+    let smtpSent = false;
+
+    const submissionBase = {
+      id: createId('sub'),
+      formId: form.id,
+      formName: contextTitle ? `${form.name} (${contextTitle})` : form.name,
+      targetEmail: form.targetEmail,
+      submittedAt: new Date().toISOString(),
+      status: 'new' as const,
+      deliveryMethod: form.deliveryMode,
+      deliveryNote: note,
+      payload,
+      ...(uploadedAttachments.length > 0 ? { attachments: uploadedAttachments } : {}),
+    };
 
     try {
-      if (form.deliveryMode === 'formsubmit') {
+      if (form.deliveryMode === 'smtp') {
+        const res = await submitPublicFormApi({
+          ...submissionBase,
+          ccEmail: form.ccEmail,
+          subjectPrefix: form.subjectPrefix,
+        });
+        if (!res.ok) {
+          setFormError(res.error || 'Could not submit form right now. Please try again.');
+          setSubmitting(false);
+          return;
+        }
+        smtpSent = Boolean(res.smtpSent);
+        note =
+          res.submission?.deliveryNote ||
+          (smtpSent
+            ? `Email sent via SMTP to ${form.targetEmail}.`
+            : `Saved in Admin Inbox for ${form.targetEmail}.`);
+        addSubmission(
+          {
+            ...submissionBase,
+            ...(res.submission || {}),
+            deliveryNote: note,
+          },
+          { skipRemote: true }
+        );
+      } else if (form.deliveryMode === 'formsubmit') {
         const res = await fetch(
           `https://formsubmit.co/ajax/${encodeURIComponent(form.targetEmail.trim())}`,
           {
@@ -166,6 +234,7 @@ export function CmsFormEmbed({
         note = res.ok
           ? `Dispatched via FormSubmit email relay to ${form.targetEmail}.`
           : `Saved in Admin Inbox. Email relay returned ${res.status}; use the direct email link below.`;
+        addSubmission({ ...submissionBase, deliveryNote: note });
       } else if (form.deliveryMode === 'webhook' && form.webhookUrl?.trim()) {
         const res = await fetch(form.webhookUrl.trim(), {
           method: 'POST',
@@ -186,36 +255,28 @@ export function CmsFormEmbed({
         note = res.ok
           ? `Delivered to custom webhook & logged for ${form.targetEmail}.`
           : `Saved in Admin Inbox (webhook status ${res.status}).`;
-      } else if (uploadedAttachments.length === 0) {
-        // Only auto-trigger mailto redirect when no binary attachments were uploaded so visitors see confirmation clearly
-        const a = document.createElement('a');
-        a.href = mailtoHref;
-        a.style.display = 'none';
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
+        addSubmission({ ...submissionBase, deliveryNote: note });
+      } else {
+        if (uploadedAttachments.length === 0) {
+          const a = document.createElement('a');
+          a.href = mailtoHref;
+          a.style.display = 'none';
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+        }
+        addSubmission({ ...submissionBase, deliveryNote: note });
       }
     } catch {
       note = `Saved in Admin Inbox. Click "Open Email Client" below to send directly to ${form.targetEmail}.`;
+      addSubmission({ ...submissionBase, deliveryNote: note }, { skipRemote: form.deliveryMode === 'smtp' });
     }
-
-    addSubmission({
-      id: createId('sub'),
-      formId: form.id,
-      formName: contextTitle ? `${form.name} (${contextTitle})` : form.name,
-      targetEmail: form.targetEmail,
-      submittedAt: new Date().toISOString(),
-      status: 'new',
-      deliveryMethod: form.deliveryMode,
-      deliveryNote: note,
-      payload,
-      ...(uploadedAttachments.length > 0 ? { attachments: uploadedAttachments } : {}),
-    });
 
     setReceipt({
       form,
       mailtoHref,
       note,
+      smtpSent,
       payload,
       attachments: uploadedAttachments,
     });
@@ -337,17 +398,19 @@ export function CmsFormEmbed({
               </div>
 
               <div className="flex flex-wrap items-center gap-3 pt-2">
-                <a
-                  href={receipt.mailtoHref}
-                  className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-full transition-opacity hover:opacity-90"
-                  style={{
-                    backgroundColor: isDark ? '#FFFFFF' : theme.accentColor,
-                    color: isDark ? '#131509' : '#FFFFFF',
-                  }}
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Open Email Client</span>
-                </a>
+                {!receipt.smtpSent && (
+                  <a
+                    href={receipt.mailtoHref}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold rounded-full transition-opacity hover:opacity-90"
+                    style={{
+                      backgroundColor: isDark ? '#FFFFFF' : theme.accentColor,
+                      color: isDark ? '#131509' : '#FFFFFF',
+                    }}
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open Email Client</span>
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={async () => {
@@ -391,8 +454,9 @@ export function CmsFormEmbed({
                     field.type === 'textarea' ||
                     field.type === 'select' ||
                     field.type === 'file';
-                  const pickedFile = field.type === 'file' ? selectedFiles[field.name] : undefined;
-                  const maxMb = Math.min(10, Math.max(1, field.maxSizeMb || 10));
+                    const pickedEntry = field.type === 'file' ? selectedFiles[field.name] : undefined;
+                    const pickedFile = pickedEntry?.file;
+                    const maxMb = Math.min(10, Math.max(1, field.maxSizeMb || 10));
 
                   return (
                     <div key={field.id} className={full ? 'sm:col-span-2' : ''}>
@@ -440,7 +504,11 @@ export function CmsFormEmbed({
                               : 'border-black/20 bg-black/[0.02]'
                           }`}
                         >
-                          {pickedFile ? (
+                          {compressingField === field.name ? (
+                            <div className="text-xs opacity-80 py-1">
+                              Compressing image for faster upload...
+                            </div>
+                          ) : pickedFile ? (
                             <div className="flex items-center justify-between gap-3">
                               <div className="flex items-center gap-2.5 min-w-0">
                                 <Paperclip
@@ -452,7 +520,7 @@ export function CmsFormEmbed({
                                     {pickedFile.name}
                                   </div>
                                   <div className="text-[11px] font-mono opacity-65">
-                                    {formatBytes(pickedFile.size)}
+                                    {pickedEntry?.note || formatBytes(pickedFile.size)}
                                   </div>
                                 </div>
                               </div>
@@ -478,7 +546,7 @@ export function CmsFormEmbed({
                                       'Attach file (payment receipt, ID, or document)'}
                                   </div>
                                   <div className="text-[11px] opacity-65 mt-0.5">
-                                    PDF, JPG, PNG, WebP, GIF, or Word · Max {maxMb} MB
+                                    PDF, JPG, PNG, WebP, GIF, or Word · Photos auto-compressed · Max {maxMb} MB
                                   </div>
                                 </div>
                               </div>
@@ -494,7 +562,7 @@ export function CmsFormEmbed({
                               <input
                                 type="file"
                                 accept={field.accept || DEFAULT_ACCEPT}
-                                onChange={(e) => handleFileChange(field.name, field.maxSizeMb, e)}
+                                onChange={(e) => void handleFileChange(field.name, field.maxSizeMb, e)}
                                 className="hidden"
                               />
                             </label>

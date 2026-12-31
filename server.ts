@@ -10,6 +10,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { Request, Response, NextFunction } from 'express';
+import nodemailer from 'nodemailer';
 
 const PORT = Number(process.env.PORT || 3000);
 const IS_PROD = process.env.NODE_ENV === 'production';
@@ -84,6 +85,245 @@ interface StoredSubmissionAttachment {
 let cachedAuthSecret: string | null = null;
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
 const attachmentUploads = new Map<string, { count: number; resetAt: number }>();
+const submissionAttempts = new Map<string, { count: number; resetAt: number }>();
+
+const EMAIL_SIMPLE_REGEX = /^[^\s@<>(),;:"\\]{1,80}@[^\s@<>(),;:"\\]{1,120}\.[^\s@<>(),;:"\\]{2,24}$/;
+
+interface SmtpRuntimeConfig {
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  pass: string;
+  fromName: string;
+  configured: boolean;
+}
+
+function getSmtpConfig(): SmtpRuntimeConfig {
+  const host = (process.env.SMTP_HOST || 'mail.coffeeoclocknepal.com').trim();
+  const port = Number(process.env.SMTP_PORT || 465) || 465;
+  const secureEnv = (process.env.SMTP_SECURE || '').trim().toLowerCase();
+  const secure = secureEnv ? secureEnv === 'true' || secureEnv === '1' : port === 465;
+  const user = (process.env.SMTP_USER || 'info@coffeeoclocknepal.com').trim();
+  const pass = process.env.SMTP_PASS || '';
+  const fromName = (process.env.SMTP_FROM_NAME || "Coffee O'Clock Nepal")
+    .replace(/[\r\n"]/g, '')
+    .trim();
+  return {
+    host,
+    port,
+    secure,
+    user,
+    pass,
+    fromName: fromName || "Coffee O'Clock Nepal",
+    configured: Boolean(host && user && pass.trim()),
+  };
+}
+
+function stripHeaderControls(value: string, maxLen = 200): string {
+  return value.replace(/[\r\n]+/g, ' ').trim().slice(0, maxLen);
+}
+
+function escapeHtmlText(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function getAuthorizedRecipientEmails(smtpUser: string): Set<string> {
+  const allowed = new Set<string>();
+  if (EMAIL_SIMPLE_REGEX.test(smtpUser)) {
+    allowed.add(smtpUser.toLowerCase());
+  }
+  const cms = readJsonFile<{
+    settings?: { primaryEmail?: string };
+    forms?: Array<{ targetEmail?: string; ccEmail?: string }>;
+  }>(CMS_FILE);
+  if (cms?.settings?.primaryEmail && EMAIL_SIMPLE_REGEX.test(cms.settings.primaryEmail.trim())) {
+    allowed.add(cms.settings.primaryEmail.trim().toLowerCase());
+  }
+  if (Array.isArray(cms?.forms)) {
+    for (const f of cms.forms) {
+      if (f?.targetEmail && EMAIL_SIMPLE_REGEX.test(f.targetEmail.trim())) {
+        allowed.add(f.targetEmail.trim().toLowerCase());
+      }
+      if (f?.ccEmail && EMAIL_SIMPLE_REGEX.test(f.ccEmail.trim())) {
+        allowed.add(f.ccEmail.trim().toLowerCase());
+      }
+    }
+  }
+  return allowed;
+}
+
+function resolveAllowedEmail(candidate: string, smtpUser: string, allowed: Set<string>): string {
+  const clean = stripHeaderControls(candidate, 160).toLowerCase();
+  if (clean && EMAIL_SIMPLE_REGEX.test(clean)) {
+    const smtpDomain = smtpUser.includes('@') ? smtpUser.split('@')[1].toLowerCase() : '';
+    if (allowed.has(clean) || (smtpDomain && clean.endsWith(`@${smtpDomain}`))) {
+      return clean;
+    }
+  }
+  return smtpUser;
+}
+
+async function sendSubmissionViaSmtp(params: {
+  formName: string;
+  targetEmail: string;
+  ccEmail?: string;
+  subjectPrefix?: string;
+  payload: Record<string, string>;
+  attachments: StoredSubmissionAttachment[];
+}): Promise<{ sent: boolean; note: string }> {
+  const cfg = getSmtpConfig();
+  if (!cfg.configured) {
+    return {
+      sent: false,
+      note: `Saved in Admin Inbox. Set SMTP_PASS in your server environment (.env) to activate automatic email delivery via ${cfg.host}:${cfg.port}.`,
+    };
+  }
+
+  const allowedRecipients = getAuthorizedRecipientEmails(cfg.user);
+  const toAddress = resolveAllowedEmail(params.targetEmail, cfg.user, allowedRecipients);
+  const ccCandidate = params.ccEmail ? stripHeaderControls(params.ccEmail, 160).toLowerCase() : '';
+  const ccAddress =
+    ccCandidate &&
+    ccCandidate !== toAddress &&
+    EMAIL_SIMPLE_REGEX.test(ccCandidate) &&
+    (allowedRecipients.has(ccCandidate) ||
+      ccCandidate.endsWith(`@${cfg.user.split('@')[1]?.toLowerCase() || ''}`))
+      ? ccCandidate
+      : undefined;
+
+  const replyCandidate = stripHeaderControls(params.payload.email || '', 160);
+  const replyTo = EMAIL_SIMPLE_REGEX.test(replyCandidate) ? replyCandidate : undefined;
+
+  const senderName = stripHeaderControls(
+    params.payload.fullName ||
+      params.payload.guestName ||
+      params.payload.studentName ||
+      params.payload.contactPerson ||
+      params.payload.businessName ||
+      'Website Visitor',
+    100
+  );
+  const prefix = stripHeaderControls(params.subjectPrefix || `[${params.formName}]`, 80);
+  const subject = `${prefix} ${stripHeaderControls(params.formName, 100)} — ${senderName}`;
+
+  const textLines = [
+    `New Website Form Submission`,
+    `Form: ${params.formName}`,
+    `Submitted At: ${new Date().toISOString()}`,
+    `----------------------------------------`,
+    ...Object.entries(params.payload).map(([k, v]) => `${k}: ${v || '—'}`),
+  ];
+
+  const htmlRows = Object.entries(params.payload)
+    .map(
+      ([k, v]) =>
+        `<tr><td style="padding:8px 12px;border-bottom:1px solid #eceae4;font-weight:600;color:#5c554e;vertical-align:top;white-space:nowrap;">${escapeHtmlText(
+          k
+        )}</td><td style="padding:8px 12px;border-bottom:1px solid #eceae4;color:#171412;white-space:pre-wrap;">${escapeHtmlText(
+          v || '—'
+        )}</td></tr>`
+    )
+    .join('');
+
+  const htmlBody = `
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;max-width:640px;margin:0 auto;color:#171412;">
+      <div style="background:#07503F;color:#ffffff;padding:20px 24px;border-radius:10px 10px 0 0;">
+        <div style="font-size:11px;letter-spacing:0.14em;text-transform:uppercase;opacity:0.8;">${escapeHtmlText(
+          cfg.fromName
+        )}</div>
+        <h2 style="margin:6px 0 0;font-size:20px;font-weight:600;">${escapeHtmlText(
+          params.formName
+        )}</h2>
+      </div>
+      <div style="border:1px solid #e6e2da;border-top:0;border-radius:0 0 10px 10px;padding:20px 24px;background:#ffffff;">
+        <table style="width:100%;border-collapse:collapse;font-size:14px;">${htmlRows}</table>
+        <p style="margin:18px 0 0;font-size:12px;color:#6b635b;">Sent via SMTP (${escapeHtmlText(
+          cfg.host
+        )}:${cfg.port}) · Also archived in your Admin CMS Inbox.</p>
+      </div>
+    </div>
+  `;
+
+  // Attach any uploaded registration files safely confined to ATTACHMENTS_DIR
+  const mailAttachments: Array<{ filename: string; path: string; contentType: string }> = [];
+  for (const att of params.attachments) {
+    const match = SAFE_ATTACHMENT_URL_REGEX.exec(att.url || '');
+    if (!match?.[1]) continue;
+    const filePath = path.resolve(ATTACHMENTS_DIR, match[1]);
+    if (filePath.startsWith(ATTACHMENTS_DIR + path.sep) && fs.existsSync(filePath)) {
+      mailAttachments.push({
+        filename: sanitizeDownloadName(att.fileName),
+        path: filePath,
+        contentType: att.mimeType || 'application/octet-stream',
+      });
+    }
+  }
+
+  try {
+    const transporter = nodemailer.createTransport({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
+      auth: {
+        user: cfg.user,
+        pass: cfg.pass,
+      },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+    });
+
+    await transporter.sendMail({
+      from: `"${cfg.fromName}" <${cfg.user}>`,
+      to: toAddress,
+      ...(ccAddress ? { cc: ccAddress } : {}),
+      ...(replyTo ? { replyTo } : {}),
+      subject,
+      text: textLines.join('\n'),
+      html: htmlBody,
+      ...(mailAttachments.length > 0 ? { attachments: mailAttachments } : {}),
+    });
+
+    return {
+      sent: true,
+      note: `Email sent via SMTP (${cfg.host}:${cfg.port}) to ${toAddress}${
+        mailAttachments.length > 0
+          ? ` with ${mailAttachments.length} attachment${mailAttachments.length > 1 ? 's' : ''}`
+          : ''
+      }.`,
+    };
+  } catch (err) {
+    const errMsg = err instanceof Error ? err.message : 'SMTP connection failed';
+    console.error('[SMTP] Send failed:', errMsg);
+    return {
+      sent: false,
+      note: `Saved in Admin Inbox, but SMTP delivery via ${cfg.host}:${cfg.port} failed (${errMsg.slice(
+        0,
+        140
+      )}).`,
+    };
+  }
+}
+
+function checkSubmissionThrottle(ip: string): { allowed: boolean; retryAfterSec?: number } {
+  const now = Date.now();
+  const entry = submissionAttempts.get(ip);
+  if (!entry || now > entry.resetAt) {
+    submissionAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
+    return { allowed: true };
+  }
+  if (entry.count >= 15) {
+    return { allowed: false, retryAfterSec: Math.ceil((entry.resetAt - now) / 1000) };
+  }
+  entry.count += 1;
+  return { allowed: true };
+}
 
 function ensureDataDirs() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -354,6 +594,7 @@ async function startServer() {
   app.use('/api/cms', express.text({ type: 'text/plain', limit: '12mb' }));
   app.use('/api/auth', express.json({ limit: '32kb' }));
   app.use('/api/submissions', express.json({ limit: '128kb' }));
+  app.use('/api/admin/smtp', express.json({ limit: '16kb' }));
 
   const runtimeMode = IS_PROD ? 'self-hosted' : 'local-preview';
 
@@ -681,8 +922,16 @@ async function startServer() {
     res.sendFile(targetPath);
   });
 
-  // 9c. Public Visitor Form Submission
-  app.post('/api/submissions', (req, res) => {
+  // 9c. Public Visitor Form Submission (persists to Inbox + dispatches via SMTP when enabled)
+  app.post('/api/submissions', async (req, res) => {
+    const ip = req.ip || 'local';
+    const throttle = checkSubmissionThrottle(ip);
+    if (!throttle.allowed) {
+      res.setHeader('Retry-After', String(throttle.retryAfterSec || 300));
+      res.status(429).json({ error: 'Too many form submissions. Please wait a few minutes.' });
+      return;
+    }
+
     const body = req.body as Record<string, unknown> | null;
     if (!body || typeof body.formId !== 'string' || typeof body.formName !== 'string') {
       res.status(400).json({ error: 'Invalid submission payload.' });
@@ -700,6 +949,34 @@ async function startServer() {
       count++;
     }
     const attachments = sanitizeSubmissionAttachments(body.attachments);
+    const deliveryMethod =
+      body.deliveryMethod === 'smtp' ||
+      body.deliveryMethod === 'formsubmit' ||
+      body.deliveryMethod === 'webhook'
+        ? body.deliveryMethod
+        : 'mailto';
+
+    const targetEmail = String(body.targetEmail || '').slice(0, 160);
+    const ccEmail = typeof body.ccEmail === 'string' ? body.ccEmail.slice(0, 160) : undefined;
+    const subjectPrefix =
+      typeof body.subjectPrefix === 'string' ? body.subjectPrefix.slice(0, 80) : undefined;
+
+    let deliveryNote = String(body.deliveryNote || '').slice(0, 400);
+    let smtpSent = false;
+
+    // Send via SMTP when form uses SMTP (or whenever SMTP_PASS is configured on server and mode isn't external webhook/formsubmit)
+    if (deliveryMethod === 'smtp' || (deliveryMethod === 'mailto' && getSmtpConfig().configured)) {
+      const smtpResult = await sendSubmissionViaSmtp({
+        formName: String(body.formName).slice(0, 160),
+        targetEmail,
+        ccEmail,
+        subjectPrefix,
+        payload: cleanFields,
+        attachments,
+      });
+      smtpSent = smtpResult.sent;
+      deliveryNote = smtpResult.note;
+    }
 
     const submission = {
       id:
@@ -708,21 +985,76 @@ async function startServer() {
           : `sub_${Date.now().toString(36)}_${crypto.randomBytes(3).toString('hex')}`,
       formId: String(body.formId).slice(0, 80),
       formName: String(body.formName).slice(0, 160),
-      targetEmail: String(body.targetEmail || '').slice(0, 160),
+      targetEmail,
       submittedAt: new Date().toISOString(),
       status: 'new',
-      deliveryMethod:
-        body.deliveryMethod === 'formsubmit' || body.deliveryMethod === 'webhook'
-          ? body.deliveryMethod
-          : 'mailto',
-      deliveryNote: String(body.deliveryNote || '').slice(0, 400),
+      deliveryMethod,
+      deliveryNote,
       payload: cleanFields,
       ...(attachments.length > 0 ? { attachments } : {}),
     };
 
     const existing = readJsonFile<unknown[]>(SUBMISSIONS_FILE) || [];
     writeJsonFile(SUBMISSIONS_FILE, [submission, ...existing].slice(0, 500));
-    res.status(201).json({ ok: true, submission });
+    res.status(201).json({ ok: true, smtpSent, submission });
+  });
+
+  // 9d. Authenticated Admin SMTP Status & Test Email
+  app.get('/api/admin/smtp/status', requireAdmin, (_req, res) => {
+    const cfg = getSmtpConfig();
+    res.json({
+      configured: cfg.configured,
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
+      user: cfg.user,
+      fromName: cfg.fromName,
+      imapHost: cfg.host,
+      imapPort: 993,
+      pop3Port: 995,
+    });
+  });
+
+  app.post('/api/admin/smtp/test', requireAdmin, async (req, res) => {
+    const cfg = getSmtpConfig();
+    if (!cfg.configured) {
+      res.status(400).json({
+        ok: false,
+        error: `SMTP password (SMTP_PASS) is not set on the server yet. Add SMTP_PASS in your server .env for ${cfg.user}.`,
+      });
+      return;
+    }
+    const requestedTo =
+      typeof req.body?.toEmail === 'string' ? req.body.toEmail.trim() : cfg.user;
+    const to = EMAIL_SIMPLE_REGEX.test(requestedTo) ? requestedTo : cfg.user;
+    try {
+      const transporter = nodemailer.createTransport({
+        host: cfg.host,
+        port: cfg.port,
+        secure: cfg.secure,
+        auth: { user: cfg.user, pass: cfg.pass },
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
+        socketTimeout: 15000,
+      });
+      await transporter.verify();
+      await transporter.sendMail({
+        from: `"${cfg.fromName}" <${cfg.user}>`,
+        to,
+        subject: `[SMTP Test] ${cfg.fromName} Mail Configuration Verified`,
+        text: `Your SMTP mail server (${cfg.host}:${cfg.port}, SSL) is working properly for all website forms.\n\nUsername: ${cfg.user}\nTested at: ${new Date().toISOString()}`,
+      });
+      res.json({
+        ok: true,
+        message: `Test email sent successfully to ${to} via ${cfg.host}:${cfg.port} (SSL).`,
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'SMTP verification failed';
+      res.status(502).json({
+        ok: false,
+        error: `SMTP test failed (${cfg.host}:${cfg.port}): ${msg}`,
+      });
+    }
   });
 
   // 10. Authenticated Admin Submissions Inbox

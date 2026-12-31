@@ -1,4 +1,5 @@
 import { isIdbUrl, MAX_MEDIA_UPLOAD_BYTES, saveBlobToMediaStore } from './mediaStore';
+import { CompressionQualityPreset, MediaCompressionSettings } from '../types/cms';
 
 export type ImageOptimizationPreset = 'hero' | 'card' | 'logo' | 'cursor' | 'background';
 
@@ -15,6 +16,59 @@ export interface MediaOptimizationResult {
   sizeLabel: string;
   summary: string;
 }
+
+export interface AttachmentCompressionResult {
+  file: File;
+  originalBytes: number;
+  compressedBytes: number;
+  savedPercent: number;
+  compressed: boolean;
+  summary: string;
+}
+
+const DEFAULT_COMPRESSION_SETTINGS: MediaCompressionSettings = {
+  enabled: true,
+  preset: 'balanced',
+  compressFormAttachments: true,
+  lazyLoadImages: true,
+};
+
+let activeCompressionSettings: MediaCompressionSettings = { ...DEFAULT_COMPRESSION_SETTINGS };
+
+export function setActiveCompressionSettings(settings?: Partial<MediaCompressionSettings>): void {
+  activeCompressionSettings = {
+    ...DEFAULT_COMPRESSION_SETTINGS,
+    ...(settings || {}),
+  };
+}
+
+export function getActiveCompressionSettings(): MediaCompressionSettings {
+  return activeCompressionSettings;
+}
+
+const QUALITY_PROFILES: Record<
+  CompressionQualityPreset,
+  { dimFactor: number; budgetFactor: number; photoQualities: number[]; logoQualities: number[] }
+> = {
+  maximum: {
+    dimFactor: 0.78,
+    budgetFactor: 0.58,
+    photoQualities: [0.76, 0.66, 0.56, 0.48],
+    logoQualities: [0.84, 0.74, 0.64],
+  },
+  balanced: {
+    dimFactor: 1,
+    budgetFactor: 1,
+    photoQualities: [0.86, 0.78, 0.7, 0.62],
+    logoQualities: [0.92, 0.84, 0.76],
+  },
+  'high-quality': {
+    dimFactor: 1.15,
+    budgetFactor: 1.65,
+    photoQualities: [0.93, 0.88, 0.82],
+    logoQualities: [0.96, 0.9, 0.84],
+  },
+};
 
 const PRESET_CONFIG: Record<
   ImageOptimizationPreset,
@@ -78,7 +132,37 @@ export async function optimizeImageFile(
   if (originalBytes > MAX_MEDIA_UPLOAD_BYTES) {
     throw new Error(`Image is ${formatBytes(originalBytes)}. Maximum upload size is 25 MB.`);
   }
-  const config = PRESET_CONFIG[preset];
+  const baseConfig = PRESET_CONFIG[preset];
+  const profile = QUALITY_PROFILES[activeCompressionSettings.preset] || QUALITY_PROFILES.balanced;
+
+  // If compression is disabled in Site Settings, upload original raster image directly
+  if (!activeCompressionSettings.enabled && file.type !== 'image/svg+xml' && !file.name.toLowerCase().endsWith('.svg')) {
+    const saved = await saveBlobToMediaStore(file, {
+      fileName: file.name,
+      originalBytes,
+    });
+    const formatLabel = (file.type.split('/')[1] || 'IMG').toUpperCase();
+    const cloudSuffix =
+      saved.storage === 'cloud'
+        ? ' · Synced to cloud'
+        : ` · Local only (${saved.uploadError || 'could not upload to cloud'})`;
+    return {
+      url: saved.url,
+      originalBytes,
+      optimizedBytes: saved.sizeBytes,
+      savedPercent: 0,
+      format: formatLabel,
+      persisted: saved.storage === 'cloud' || isIdbUrl(saved.url),
+      sizeLabel: formatBytes(saved.sizeBytes),
+      summary: `Uploaded original ${formatBytes(saved.sizeBytes)} (${formatLabel})${cloudSuffix}`,
+    };
+  }
+
+  const config = {
+    maxDim: Math.round(baseConfig.maxDim * profile.dimFactor),
+    targetBytes: Math.round(baseConfig.targetBytes * profile.budgetFactor),
+    preserveTransparency: baseConfig.preserveTransparency,
+  };
 
   // Keep SVG vector crisp; trim redundant whitespace if possible
   if (file.type === 'image/svg+xml' || file.name.toLowerCase().endsWith('.svg')) {
@@ -130,7 +214,8 @@ export async function optimizeImageFile(
       (file.type === 'image/png' || file.type === 'image/webp' || file.type === 'image/gif');
 
     // Try WebP first (supports both lossy photo compression AND alpha transparency!)
-    const qualities = preset === 'logo' || preset === 'cursor' ? [0.92, 0.84, 0.76] : [0.86, 0.78, 0.7, 0.62];
+    const qualities =
+      preset === 'logo' || preset === 'cursor' ? profile.logoQualities : profile.photoQualities;
     let bestBlob: Blob | null = null;
     let formatLabel = 'WebP';
 
@@ -480,4 +565,118 @@ export async function optimizePdfFile(file: File): Promise<MediaOptimizationResu
     sizeLabel: formatBytes(saved.sizeBytes),
     summary: `Uploaded PDF (${formatBytes(saved.sizeBytes)})${storageSuffix}`,
   };
+}
+
+/**
+ * Compresses large uploaded image attachments (e.g., phone photos of payment slips or IDs)
+ * before uploading to `/api/submissions/attachment` or attaching to SMTP emails.
+ * Leaves PDFs and Word documents untouched.
+ */
+export async function compressAttachmentFile(
+  file: File,
+  options: { maxDim?: number; targetBytes?: number } = {}
+): Promise<AttachmentCompressionResult> {
+  const originalBytes = file.size;
+  const isCompressibleImage =
+    /^image\/(jpeg|jpg|png|webp)$/i.test(file.type) ||
+    /\.(jpe?g|png|webp)$/i.test(file.name);
+
+  if (
+    !isCompressibleImage ||
+    !activeCompressionSettings.enabled ||
+    !activeCompressionSettings.compressFormAttachments ||
+    originalBytes < 140 * 1024
+  ) {
+    return {
+      file,
+      originalBytes,
+      compressedBytes: originalBytes,
+      savedPercent: 0,
+      compressed: false,
+      summary: `${formatBytes(originalBytes)}`,
+    };
+  }
+
+  const profile = QUALITY_PROFILES[activeCompressionSettings.preset] || QUALITY_PROFILES.balanced;
+  const maxDim = Math.round((options.maxDim || 1600) * profile.dimFactor);
+  const targetBytes = Math.round((options.targetBytes || 350 * 1024) * profile.budgetFactor);
+
+  try {
+    const { img, cleanup } = await loadImageFromFile(file);
+    try {
+      const naturalW = img.naturalWidth || img.width || 1;
+      const naturalH = img.naturalHeight || img.height || 1;
+      const scale = Math.min(1, maxDim / Math.max(naturalW, naturalH));
+      const width = Math.max(1, Math.round(naturalW * scale));
+      const height = Math.max(1, Math.round(naturalH * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        return {
+          file,
+          originalBytes,
+          compressedBytes: originalBytes,
+          savedPercent: 0,
+          compressed: false,
+          summary: `${formatBytes(originalBytes)}`,
+        };
+      }
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, width, height);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(img, 0, 0, width, height);
+
+      // Encode as universal JPEG for email client & PDF viewer attachment compatibility
+      let bestBlob: Blob | null = null;
+      for (const q of profile.photoQualities) {
+        const candidate = await canvasToBlob(canvas, 'image/jpeg', q);
+        if (candidate) {
+          bestBlob = candidate;
+          if (candidate.size <= targetBytes) break;
+        }
+      }
+
+      if (!bestBlob || bestBlob.size >= originalBytes * 0.95) {
+        return {
+          file,
+          originalBytes,
+          compressedBytes: originalBytes,
+          savedPercent: 0,
+          compressed: false,
+          summary: `${formatBytes(originalBytes)}`,
+        };
+      }
+
+      const baseName = file.name.replace(/\.[^.]+$/, '') || 'attachment';
+      const compressedFile = new File([bestBlob], `${baseName}.jpg`, {
+        type: 'image/jpeg',
+        lastModified: Date.now(),
+      });
+      const savedPercent = calcSavedPercent(originalBytes, compressedFile.size);
+      return {
+        file: compressedFile,
+        originalBytes,
+        compressedBytes: compressedFile.size,
+        savedPercent,
+        compressed: true,
+        summary: `Compressed ${formatBytes(originalBytes)} → ${formatBytes(compressedFile.size)} (${savedPercent}% smaller)`,
+      };
+    } finally {
+      cleanup();
+    }
+  } catch {
+    return {
+      file,
+      originalBytes,
+      compressedBytes: originalBytes,
+      savedPercent: 0,
+      compressed: false,
+      summary: `${formatBytes(originalBytes)}`,
+    };
+  }
 }

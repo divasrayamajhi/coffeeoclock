@@ -10,8 +10,10 @@ import {
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import {
+  BranchLocationCard,
   CatalogCategory,
   CmsPage,
+  CurriculumModule,
   EventPdfDocument,
   MediaAsset,
   PageBlock,
@@ -43,6 +45,8 @@ const BLOCK_TYPE_LABELS: Record<PageBlockType, string> = {
   'menu-pricing': 'Menu / Pricing Sheet',
   'products-grid': 'Products Cards Grid (No Price · WhatsApp)',
   'events-grid': 'Individual Events & Workshops Grid',
+  curriculum: 'Curriculum Layout (Modules & Syllabus)',
+  'branches-grid': 'Branch Locations UI Cards',
   carousel: 'Photo & Video Carousel',
   'media-gallery': 'Media Gallery',
   'pdf-viewer': 'PDF Viewer (View Only)',
@@ -126,6 +130,10 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
           ? 'Our Products'
           : type === 'events-grid'
           ? 'Individual Events & Workshops'
+          : type === 'curriculum'
+          ? 'Course Curriculum & Syllabus'
+          : type === 'branches-grid'
+          ? 'Our Branch Locations'
           : type === 'media-gallery'
           ? 'Gallery'
           : type === 'pdf-viewer'
@@ -141,11 +149,17 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
         type === 'menu-pricing' ||
         type === 'products-grid' ||
         type === 'events-grid' ||
+        type === 'curriculum' ||
+        type === 'branches-grid' ||
         type === 'pdf-viewer'
           ? type === 'pdf-viewer'
             ? 'Browse the document directly on this page (view-only).'
             : type === 'products-grid'
             ? 'Browse our curated offerings and enquire directly on WhatsApp.'
+            : type === 'curriculum'
+            ? 'Structured hands-on modules taught in small mentored cohorts.'
+            : type === 'branches-grid'
+            ? 'Visit our studio locations and training branches across Nepal.'
             : 'Add descriptive prose for this section.'
           : undefined,
       mediaType: type === 'text-media' ? 'image' : undefined,
@@ -155,6 +169,39 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
       galleryTopic: type === 'media-gallery' ? 'all' : undefined,
       formId: type === 'form-embed' ? data.forms[0]?.id : undefined,
       pdfDocuments: type === 'pdf-viewer' ? [] : undefined,
+      curriculumModules:
+        type === 'curriculum'
+          ? [
+              {
+                id: createId('cur'),
+                code: 'Module 01',
+                title: 'Foundations & Practical Setup',
+                duration: 'Week 1 · 16 Hours',
+                summary: 'Core fundamentals, equipment workflow, and daily calibration.',
+                topics: ['Equipment safety & workstation setup', 'Core techniques & guided practice'],
+                outcome: 'Confidently execute core workflows independently.',
+              },
+            ]
+          : undefined,
+      branches:
+        type === 'branches-grid'
+          ? [
+              {
+                id: createId('br'),
+                name: "Coffee O'Clock Bharatpur Studio",
+                city: 'Bharatpur, Chitwan',
+                tag: 'Flagship Campus',
+                address: data.settings.address,
+                hours: data.settings.openingHours,
+                phone: data.settings.phones[0] || '+977 9807266684',
+                imageUrl: defaultPhoto,
+                facilities: ['Commercial Training Equipment', 'Small Mentored Cohorts'],
+                mapUrl: 'https://maps.google.com/?q=Kshetrapur-2+Bharatpur+Chitwan+Nepal',
+                whatsappMessage:
+                  "Hello Coffee O'Clock Nepal! I would like to inquire about classes at this branch.",
+              },
+            ]
+          : undefined,
       slides:
         type === 'carousel'
           ? [
@@ -286,6 +333,145 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
           : b
       ),
     });
+  };
+
+  const handleAddCurriculumModule = (blockId: string) => {
+    if (!editing) return;
+    setEditing({
+      ...editing,
+      blocks: editing.blocks.map((b) => {
+        if (b.id !== blockId) return b;
+        const list = b.curriculumModules || [];
+        const nextNum = String(list.length + 1).padStart(2, '0');
+        const nextMod: CurriculumModule = {
+          id: createId('cur'),
+          code: `Module ${nextNum}`,
+          title: 'New Curriculum Module',
+          duration: '1 Week · 16 Hours',
+          summary: '',
+          topics: ['Key practical topic 1', 'Key practical topic 2'],
+          outcome: '',
+        };
+        return { ...b, curriculumModules: [...list, nextMod] };
+      }),
+    });
+  };
+
+  const handleUpdateCurriculumModule = (
+    blockId: string,
+    modId: string,
+    patch: Partial<CurriculumModule>
+  ) => {
+    if (!editing) return;
+    setEditing({
+      ...editing,
+      blocks: editing.blocks.map((b) =>
+        b.id === blockId
+          ? {
+              ...b,
+              curriculumModules: (b.curriculumModules || []).map((m) =>
+                m.id === modId ? { ...m, ...patch } : m
+              ),
+            }
+          : b
+      ),
+    });
+  };
+
+  const handleRemoveCurriculumModule = (blockId: string, modId: string) => {
+    if (!editing) return;
+    setEditing({
+      ...editing,
+      blocks: editing.blocks.map((b) =>
+        b.id === blockId
+          ? {
+              ...b,
+              curriculumModules: (b.curriculumModules || []).filter((m) => m.id !== modId),
+            }
+          : b
+      ),
+    });
+  };
+
+  const handleAddBranch = (blockId: string) => {
+    if (!editing) return;
+    const defaultPhoto = data.media.find((m) => m.type === 'photo')?.url || '';
+    const nextBranch: BranchLocationCard = {
+      id: createId('br'),
+      name: 'New Academy Branch',
+      city: 'City, Nepal',
+      tag: 'Training Branch',
+      address: '',
+      hours: 'Sun – Fri · 8:00 AM – 6:00 PM',
+      phone: data.settings.phones[0] || '',
+      imageUrl: defaultPhoto,
+      facilities: ['Hands-On Training Benches'],
+      mapUrl: '',
+      whatsappMessage:
+        "Hello Coffee O'Clock Nepal! I would like to inquire about classes at this branch.",
+    };
+    setEditing({
+      ...editing,
+      blocks: editing.blocks.map((b) =>
+        b.id === blockId ? { ...b, branches: [...(b.branches || []), nextBranch] } : b
+      ),
+    });
+  };
+
+  const handleUpdateBranch = (
+    blockId: string,
+    branchId: string,
+    patch: Partial<BranchLocationCard>
+  ) => {
+    if (!editing) return;
+    setEditing({
+      ...editing,
+      blocks: editing.blocks.map((b) =>
+        b.id === blockId
+          ? {
+              ...b,
+              branches: (b.branches || []).map((br) =>
+                br.id === branchId ? { ...br, ...patch } : br
+              ),
+            }
+          : b
+      ),
+    });
+  };
+
+  const handleRemoveBranch = (blockId: string, branchId: string) => {
+    if (!editing) return;
+    setEditing({
+      ...editing,
+      blocks: editing.blocks.map((b) =>
+        b.id === blockId
+          ? {
+              ...b,
+              branches: (b.branches || []).filter((br) => br.id !== branchId),
+            }
+          : b
+      ),
+    });
+  };
+
+  const handleUploadBranchPhoto = async (
+    blockId: string,
+    branchId: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file || !editing) return;
+    setUploadNote('Compressing branch photo...');
+    try {
+      const res = await optimizeImageFile(file, 'card');
+      handleUpdateBranch(blockId, branchId, { imageUrl: res.url });
+      setUploadNote(res.summary);
+    } catch (err) {
+      setUploadNote(
+        err instanceof Error ? err.message : 'Could not optimize branch photo (max 25 MB).'
+      );
+    }
   };
 
   const handleUploadHeroImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -562,6 +748,8 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
                       block.type === 'menu-pricing' ||
                       block.type === 'products-grid' ||
                       block.type === 'events-grid' ||
+                      block.type === 'curriculum' ||
+                      block.type === 'branches-grid' ||
                       block.type === 'pdf-viewer') && (
                       <div className="md:col-span-2">
                         <label className="block text-[11px] text-[#6B635B] mb-0.5">Body Copy</label>
@@ -768,6 +956,309 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
                             ))}
                           </div>
                         )}
+                      </div>
+                    )}
+
+                    {block.type === 'curriculum' && (
+                      <div className="md:col-span-2 space-y-3 pt-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-[#2A2521]">
+                            Curriculum Modules ({(block.curriculumModules || []).length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAddCurriculumModule(block.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#07503F] hover:opacity-90 rounded cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Module</span>
+                          </button>
+                        </div>
+
+                        <div className="space-y-3">
+                          {(block.curriculumModules || []).map((mod, mIdx) => (
+                            <div
+                              key={mod.id}
+                              className="p-3.5 bg-white border border-[#E6E2DA] rounded space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-mono font-semibold text-[#07503F]">
+                                  #{mIdx + 1} · {mod.code || 'Module'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveCurriculumModule(block.id, mod.id)}
+                                  aria-label="Remove module"
+                                  className="p-1 text-[#6B635B] hover:text-[#B91C1C] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Code (e.g. Module 01)"
+                                  value={mod.code}
+                                  onChange={(e) =>
+                                    handleUpdateCurriculumModule(block.id, mod.id, {
+                                      code: e.target.value,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 text-xs font-mono bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Duration (e.g. Days 1-4 · 16 Hours)"
+                                  value={mod.duration}
+                                  onChange={(e) =>
+                                    handleUpdateCurriculumModule(block.id, mod.id, {
+                                      duration: e.target.value,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Module Title"
+                                  value={mod.title}
+                                  onChange={(e) =>
+                                    handleUpdateCurriculumModule(block.id, mod.id, {
+                                      title: e.target.value,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 text-xs font-medium bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                              </div>
+
+                              <input
+                                type="text"
+                                placeholder="Short module summary"
+                                value={mod.summary}
+                                onChange={(e) =>
+                                  handleUpdateCurriculumModule(block.id, mod.id, {
+                                    summary: e.target.value,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                              />
+
+                              <div>
+                                <label className="block text-[10px] text-[#6B635B] mb-0.5">
+                                  Topics Covered (one topic per line)
+                                </label>
+                                <textarea
+                                  rows={3}
+                                  value={(mod.topics || []).join('\n')}
+                                  onChange={(e) =>
+                                    handleUpdateCurriculumModule(block.id, mod.id, {
+                                      topics: e.target.value
+                                        .split('\n')
+                                        .map((line) => line.trim())
+                                        .filter(Boolean),
+                                    })
+                                  }
+                                  className="w-full px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                              </div>
+
+                              <input
+                                type="text"
+                                placeholder="Learning outcome (optional)"
+                                value={mod.outcome || ''}
+                                onChange={(e) =>
+                                  handleUpdateCurriculumModule(block.id, mod.id, {
+                                    outcome: e.target.value,
+                                  })
+                                }
+                                className="w-full px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                              />
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {block.type === 'branches-grid' && (
+                      <div className="md:col-span-2 space-y-3 pt-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-medium text-[#2A2521]">
+                            Branch Location Cards ({(block.branches || []).length})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleAddBranch(block.id)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-white bg-[#07503F] hover:opacity-90 rounded cursor-pointer"
+                          >
+                            <Plus className="w-3 h-3" />
+                            <span>Add Branch Card</span>
+                          </button>
+                        </div>
+
+                        <div className="space-y-3">
+                          {(block.branches || []).map((branch, bIdx) => (
+                            <div
+                              key={branch.id}
+                              className="p-3.5 bg-white border border-[#E6E2DA] rounded space-y-2.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[11px] font-mono font-semibold text-[#07503F]">
+                                  Branch #{bIdx + 1} · {branch.city || 'Location'}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => handleRemoveBranch(block.id, branch.id)}
+                                  aria-label="Remove branch"
+                                  className="p-1 text-[#6B635B] hover:text-[#B91C1C] cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Branch Name"
+                                  value={branch.name}
+                                  onChange={(e) =>
+                                    handleUpdateBranch(block.id, branch.id, {
+                                      name: e.target.value,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 text-xs font-medium bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="City (e.g. Bharatpur, Chitwan)"
+                                  value={branch.city}
+                                  onChange={(e) =>
+                                    handleUpdateBranch(block.id, branch.id, {
+                                      city: e.target.value,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Tag (e.g. Flagship Campus)"
+                                  value={branch.tag || ''}
+                                  onChange={(e) =>
+                                    handleUpdateBranch(block.id, branch.id, {
+                                      tag: e.target.value,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Street Address"
+                                  value={branch.address}
+                                  onChange={(e) =>
+                                    handleUpdateBranch(block.id, branch.id, {
+                                      address: e.target.value,
+                                    })
+                                  }
+                                  className="md:col-span-2 px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Phone Number"
+                                  value={branch.phone || ''}
+                                  onChange={(e) =>
+                                    handleUpdateBranch(block.id, branch.id, {
+                                      phone: e.target.value,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 text-xs font-mono bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <input
+                                  type="text"
+                                  placeholder="Opening Hours"
+                                  value={branch.hours || ''}
+                                  onChange={(e) =>
+                                    handleUpdateBranch(block.id, branch.id, {
+                                      hours: e.target.value,
+                                    })
+                                  }
+                                  className="px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <input
+                                  type="url"
+                                  placeholder="Google Maps Directions URL (optional)"
+                                  value={branch.mapUrl || ''}
+                                  onChange={(e) =>
+                                    handleUpdateBranch(block.id, branch.id, {
+                                      mapUrl: e.target.value,
+                                    })
+                                  }
+                                  className="md:col-span-2 px-2.5 py-1.5 text-xs font-mono bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                              </div>
+
+                              <div className="flex flex-wrap gap-2">
+                                <input
+                                  type="text"
+                                  placeholder="Branch Photo URL"
+                                  value={branch.imageUrl || ''}
+                                  onChange={(e) =>
+                                    handleUpdateBranch(block.id, branch.id, {
+                                      imageUrl: e.target.value,
+                                    })
+                                  }
+                                  className="flex-1 min-w-[180px] px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                />
+                                <label className="inline-flex items-center gap-1 px-3 py-1.5 text-[11px] font-medium border border-[#DCD6CC] rounded cursor-pointer">
+                                  <Upload className="w-3 h-3" />
+                                  <span>Upload &amp; Compress Photo</span>
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) =>
+                                      void handleUploadBranchPhoto(block.id, branch.id, e)
+                                    }
+                                    className="hidden"
+                                  />
+                                </label>
+                              </div>
+
+                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
+                                <div>
+                                  <label className="block text-[10px] text-[#6B635B] mb-0.5">
+                                    Facilities / Highlights (one per line)
+                                  </label>
+                                  <textarea
+                                    rows={3}
+                                    value={(branch.facilities || []).join('\n')}
+                                    onChange={(e) =>
+                                      handleUpdateBranch(block.id, branch.id, {
+                                        facilities: e.target.value
+                                          .split('\n')
+                                          .map((line) => line.trim())
+                                          .filter(Boolean),
+                                      })
+                                    }
+                                    className="w-full px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-[10px] text-[#6B635B] mb-0.5">
+                                    WhatsApp Enquiry Pre-filled Message
+                                  </label>
+                                  <textarea
+                                    rows={3}
+                                    value={branch.whatsappMessage || ''}
+                                    onChange={(e) =>
+                                      handleUpdateBranch(block.id, branch.id, {
+                                        whatsappMessage: e.target.value,
+                                      })
+                                    }
+                                    className="w-full px-2.5 py-1.5 text-xs bg-[#FAFAF8] border border-[#DCD6CC] rounded"
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
                       </div>
                     )}
 

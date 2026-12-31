@@ -2,14 +2,18 @@ import React, { useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Bold,
   Check,
   Edit3,
   Eye,
   EyeOff,
+  Italic,
   Plus,
+  RotateCcw,
   Search,
   Tag,
   Trash2,
+  Type,
   Upload,
   X,
 } from 'lucide-react';
@@ -29,7 +33,7 @@ const CATEGORY_LABELS: Record<CatalogCategory, string> = {
 };
 
 export function CatalogManager() {
-  const { data, setMenuCategories, upsertCatalogItem, deleteCatalogItem } = useCms();
+  const { data, updateSettings, setMenuCategories, upsertCatalogItem, deleteCatalogItem } = useCms();
   const [filterCat, setFilterCat] = useState<'all' | CatalogCategory>('all');
   const [search, setSearch] = useState('');
   const [editing, setEditing] = useState<CatalogItem | null>(null);
@@ -43,6 +47,21 @@ export function CatalogManager() {
   const [renamingVal, setRenamingVal] = useState('');
 
   const menuCategories = data.menuCategories || [];
+  const priceStyle = data.settings.menuPriceStyle || {
+    fontSizePx: 16,
+    bold: true,
+    italic: false,
+    color: '',
+  };
+
+  const updatePriceStyle = (patch: Partial<typeof priceStyle>) => {
+    updateSettings({
+      menuPriceStyle: {
+        ...priceStyle,
+        ...patch,
+      },
+    });
+  };
 
   const handleAddMenuCategory = (e: React.FormEvent) => {
     e.preventDefault();
@@ -325,6 +344,140 @@ export function CatalogManager() {
             })}
           </div>
         )}
+      </div>
+
+      {/* House Menu Price Font Size & Styling Panel */}
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <Type className="w-4 h-4 text-[#07503F]" />
+            <div>
+              <h3 className="text-sm font-semibold text-[#171412]">
+                House Menu Price Typography &amp; Styling
+              </h3>
+              <p className="text-[11px] text-[#6B635B]">
+                Customize font size, bold, italic, and custom color for prices displayed on the House Menu.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() =>
+              updatePriceStyle({
+                fontSizePx: 16,
+                bold: true,
+                italic: false,
+                color: '',
+              })
+            }
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-[11px] font-medium text-[#5C554E] border border-[#DCD6CC] hover:border-[#171412] rounded-md cursor-pointer"
+          >
+            <RotateCcw className="w-3 h-3" />
+            <span>Reset Style</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
+          <div>
+            <label className="flex items-center justify-between text-xs font-medium text-[#2A2521] mb-1.5">
+              <span>Price Font Size</span>
+              <span className="font-mono text-[#07503F] tabular-nums">
+                {priceStyle.fontSizePx}px
+              </span>
+            </label>
+            <input
+              type="range"
+              min={12}
+              max={28}
+              step={1}
+              value={priceStyle.fontSizePx}
+              onChange={(e) => updatePriceStyle({ fontSizePx: Number(e.target.value) })}
+              className="w-full accent-[#07503F] cursor-pointer"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#2A2521] mb-1.5">
+              Weight &amp; Style
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => updatePriceStyle({ bold: !priceStyle.bold })}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-md border transition-colors cursor-pointer ${
+                  priceStyle.bold
+                    ? 'bg-[#171412] text-white border-[#171412]'
+                    : 'bg-[#FAFAF8] text-[#5C554E] border-[#DCD6CC] hover:border-[#171412]'
+                }`}
+              >
+                <Bold className="w-3.5 h-3.5" />
+                <span>Bold</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => updatePriceStyle({ italic: !priceStyle.italic })}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium italic rounded-md border transition-colors cursor-pointer ${
+                  priceStyle.italic
+                    ? 'bg-[#171412] text-white border-[#171412]'
+                    : 'bg-[#FAFAF8] text-[#5C554E] border-[#DCD6CC] hover:border-[#171412]'
+                }`}
+              >
+                <Italic className="w-3.5 h-3.5" />
+                <span>Italic</span>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-medium text-[#2A2521] mb-1.5">
+              Price Color
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="color"
+                aria-label="Pick price text color"
+                value={priceStyle.color || data.settings.theme.textColor || '#131509'}
+                onChange={(e) => updatePriceStyle({ color: e.target.value })}
+                className="w-9 h-8 p-0.5 border border-[#DCD6CC] rounded bg-white cursor-pointer"
+              />
+              <input
+                type="text"
+                value={priceStyle.color}
+                onChange={(e) => updatePriceStyle({ color: e.target.value })}
+                placeholder="Theme default"
+                className="w-28 px-2.5 py-1.5 text-xs font-mono border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
+              />
+              {priceStyle.color && (
+                <button
+                  type="button"
+                  onClick={() => updatePriceStyle({ color: '' })}
+                  className="text-[11px] text-[#6B635B] hover:text-[#171412] underline cursor-pointer"
+                >
+                  Auto
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="text-[11px] font-medium text-[#6B635B] mb-1.5">Live Menu Preview</div>
+            <div className="px-3.5 py-2.5 rounded-md border border-[#E6E2DA] bg-[#FAFAF8] flex items-baseline justify-between gap-3">
+              <span className="text-xs font-medium text-[#171412] truncate">V60 Hand-Brew</span>
+              <span
+                className="font-mono tabular-nums whitespace-nowrap"
+                style={{
+                  fontSize: `${priceStyle.fontSizePx}px`,
+                  fontWeight: priceStyle.bold ? 700 : 400,
+                  fontStyle: priceStyle.italic ? 'italic' : 'normal',
+                  color: priceStyle.color || data.settings.theme.textColor,
+                }}
+              >
+                NPR 320
+              </span>
+            </div>
+          </div>
+        </div>
       </div>
 
       {editing ? (

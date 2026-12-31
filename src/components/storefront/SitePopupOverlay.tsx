@@ -185,7 +185,7 @@ export function SitePopupOverlay({
         targetEmail: data.settings.primaryEmail || 'info@coffeeoclocknepal.com',
         submittedAt: new Date().toISOString(),
         status: 'new',
-        deliveryMethod: 'mailto',
+        deliveryMethod: 'smtp',
         deliveryNote: `Captured via Website Pop-Up on ${currentPath || '/'}`,
         payload: {
           email: cleanedEmail,

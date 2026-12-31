@@ -6,7 +6,7 @@ export type HeroMediaMode = 'video' | 'image' | 'carousel';
 export type CatalogCategory = 'beans' | 'cafe-menu' | 'training' | 'baking' | 'events' | 'equipment';
 
 export type FormFieldType = 'text' | 'email' | 'tel' | 'select' | 'textarea' | 'date' | 'file';
-export type FormDeliveryMode = 'mailto' | 'formsubmit' | 'webhook';
+export type FormDeliveryMode = 'smtp' | 'mailto' | 'formsubmit' | 'webhook';
 
 export type CursorPresetId =
   | 'minimal-ring'
@@ -126,6 +126,22 @@ export interface FooterSettings {
   showAdminLink: boolean;
 }
 
+export interface MenuPriceStyle {
+  fontSizePx: number; // 12 - 28
+  bold: boolean;
+  italic: boolean;
+  color: string; // empty = inherit theme color, or hex e.g. '#07503F'
+}
+
+export type CompressionQualityPreset = 'balanced' | 'maximum' | 'high-quality';
+
+export interface MediaCompressionSettings {
+  enabled: boolean;
+  preset: CompressionQualityPreset;
+  compressFormAttachments: boolean;
+  lazyLoadImages: boolean;
+}
+
 export interface SiteSettings {
   brandName: string;
   tagline: string;
@@ -147,6 +163,8 @@ export interface SiteSettings {
   theme: ThemeSettings;
   popup: SitePopupConfig;
   footer: FooterSettings;
+  menuPriceStyle: MenuPriceStyle;
+  compression: MediaCompressionSettings;
 }
 
 export interface HeroSlide {
@@ -215,11 +233,38 @@ export type PageBlockType =
   | 'editorial-prose'
   | 'menu-pricing'
   | 'products-grid'
+  | 'curriculum'
+  | 'branches-grid'
   | 'events-grid'
   | 'carousel'
   | 'media-gallery'
   | 'pdf-viewer'
   | 'form-embed';
+
+export interface CurriculumModule {
+  id: string;
+  code: string; // e.g. 'Module 01'
+  duration: string; // e.g. 'Days 1 – 3'
+  title: string;
+  summary: string;
+  topics: string[];
+  outcome?: string;
+}
+
+export interface BranchLocationCard {
+  id: string;
+  name: string;
+  city: string;
+  tag: string; // e.g. 'Flagship Studio'
+  address: string;
+  hours: string;
+  phone: string;
+  email?: string;
+  facilities: string[];
+  mapUrl?: string;
+  imageUrl: string;
+  whatsappMessage?: string;
+}
 
 export interface PageBlock {
   id: string;
@@ -242,6 +287,10 @@ export interface PageBlock {
   slides?: HeroSlide[];
   // For pdf-viewer block (view-only, non-downloadable)
   pdfDocuments?: EventPdfDocument[];
+  // For curriculum block (Training & Baking syllabi)
+  curriculumModules?: CurriculumModule[];
+  // For branches-grid block (Training & Baking branch location cards)
+  branches?: BranchLocationCard[];
 }
 
 export interface CmsPage {

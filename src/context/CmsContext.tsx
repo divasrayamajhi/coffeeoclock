@@ -34,6 +34,7 @@ import {
   resolveMediaUrl,
   saveBlobToMediaStore,
 } from '../utils/mediaStore';
+import { setActiveCompressionSettings } from '../utils/mediaOptimizer';
 
 const STORAGE_KEY = 'coffee_oclock_nepal_cms_v4';
 const SYNC_CHANNEL_NAME = 'coffee_oclock_cms_sync';
@@ -95,7 +96,7 @@ interface CmsContextValue {
   deleteMediaAsset: (id: string) => void;
   upsertForm: (form: FormDefinition) => void;
   deleteForm: (id: string) => void;
-  addSubmission: (submission: FormSubmission) => void;
+  addSubmission: (submission: FormSubmission, options?: { skipRemote?: boolean }) => void;
   updateSubmissionStatus: (id: string, status: FormSubmission['status']) => void;
   deleteSubmission: (id: string) => void;
   exportCmsJson: () => string;
@@ -136,6 +137,14 @@ function mergeCmsData(parsed: Partial<CmsData>): CmsData {
       theme: {
         ...DEFAULT_CMS_DATA.settings.theme,
         ...(parsed.settings?.theme || {}),
+      },
+      menuPriceStyle: {
+        ...DEFAULT_CMS_DATA.settings.menuPriceStyle,
+        ...(parsed.settings?.menuPriceStyle || {}),
+      },
+      compression: {
+        ...DEFAULT_CMS_DATA.settings.compression,
+        ...(parsed.settings?.compression || {}),
       },
       popup: {
         ...DEFAULT_CMS_DATA.settings.popup,
@@ -259,6 +268,11 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     syncStatusRef.current = syncStatus;
   }, [syncStatus]);
+
+  // Keep global media optimizer preset synced with CMS Site Settings
+  useEffect(() => {
+    setActiveCompressionSettings(data.settings.compression);
+  }, [data.settings.compression]);
 
   const refreshAuthStatus = useCallback(async () => {
     const status = await fetchAuthStatus();
@@ -879,14 +893,20 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [mutate]
   );
 
-  const addSubmission = useCallback((submission: FormSubmission) => {
-    // Persist public form submission directly to the server-side protected inbox
-    void submitPublicFormApi(submission);
-    setData((prev) => ({
-      ...prev,
-      submissions: [submission, ...prev.submissions],
-    }));
-  }, []);
+  const addSubmission = useCallback(
+    (submission: FormSubmission, options?: { skipRemote?: boolean }) => {
+      if (!options?.skipRemote) {
+        // Persist public form submission directly to the server-side protected inbox & SMTP mailer
+        void submitPublicFormApi(submission);
+      }
+      isRemoteSyncRef.current = true;
+      setData((prev) => ({
+        ...prev,
+        submissions: [submission, ...prev.submissions],
+      }));
+    },
+    []
+  );
 
   const updateSubmissionStatus = useCallback((id: string, status: FormSubmission['status']) => {
     void updateAdminSubmissionStatusApi(id, status);

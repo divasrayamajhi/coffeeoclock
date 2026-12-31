@@ -531,14 +531,115 @@ export function SiteSettingsManager() {
         </div>
       </div>
 
-      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-4">
-        <div className="flex items-center gap-2 pb-3 border-b border-[#EFECE6]">
-          <HardDrive className="w-4 h-4 text-[#07503F]" />
-          <h3 className="text-sm font-semibold text-[#171412]">
-            Built-In Media Optimization &amp; Storage
-          </h3>
+      <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#EFECE6]">
+          <div className="flex items-center gap-2">
+            <HardDrive className="w-4 h-4 text-[#07503F]" />
+            <h3 className="text-sm font-semibold text-[#171412]">
+              File Compression &amp; Fast Loading Options
+            </h3>
+          </div>
+          <label className="inline-flex items-center gap-2 text-xs font-medium text-[#171412] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.compression?.enabled !== false}
+              onChange={(e) =>
+                updateSettings({
+                  compression: {
+                    ...settings.compression,
+                    enabled: e.target.checked,
+                  },
+                })
+              }
+              className="accent-[#07503F]"
+            />
+            <span>Auto-compress uploads</span>
+          </label>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+          {(
+            [
+              {
+                id: 'maximum',
+                label: 'Maximum Compression',
+                desc: 'Smallest WebP files & fastest mobile 4G loading (up to 78% scale).',
+              },
+              {
+                id: 'balanced',
+                label: 'Balanced (Recommended)',
+                desc: 'Sharp editorial photos converted to compact WebP/JPEG automatically.',
+              },
+              {
+                id: 'high-quality',
+                label: 'High Quality',
+                desc: 'Larger resolution budget for detailed hero photography and print.',
+              },
+            ] as const
+          ).map((opt) => {
+            const active = (settings.compression?.preset || 'balanced') === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                disabled={settings.compression?.enabled === false}
+                onClick={() =>
+                  updateSettings({
+                    compression: {
+                      ...settings.compression,
+                      preset: opt.id,
+                    },
+                  })
+                }
+                className={`text-left p-3.5 rounded-md border transition-colors cursor-pointer disabled:opacity-45 ${
+                  active
+                    ? 'border-[#07503F] bg-[#E6EEE5]/50'
+                    : 'border-[#E6E2DA] bg-[#FAFAF8] hover:border-[#BDB4A7]'
+                }`}
+              >
+                <div className="font-semibold text-[#171412]">{opt.label}</div>
+                <p className="text-[11px] text-[#5C554E] mt-1 leading-relaxed">{opt.desc}</p>
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex flex-wrap gap-6 pt-1 text-xs text-[#2A2521]">
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.compression?.compressFormAttachments !== false}
+              onChange={(e) =>
+                updateSettings({
+                  compression: {
+                    ...settings.compression,
+                    compressFormAttachments: e.target.checked,
+                  },
+                })
+              }
+              className="accent-[#07503F]"
+            />
+            <span>Auto-compress visitor image attachments on forms (faster upload &amp; SMTP email)</span>
+          </label>
+          <label className="inline-flex items-center gap-2 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={settings.compression?.lazyLoadImages !== false}
+              onChange={(e) =>
+                updateSettings({
+                  compression: {
+                    ...settings.compression,
+                    lazyLoadImages: e.target.checked,
+                  },
+                })
+              }
+              className="accent-[#07503F]"
+            />
+            <span>Lazy-load offscreen storefront images</span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs pt-2 border-t border-[#EFECE6]">
           <div className="p-3.5 rounded-md bg-[#FAFAF8] border border-[#EFECE6]">
             <div className="text-[#6B635B]">Local Cache Files</div>
             <div className="font-mono text-base font-semibold text-[#171412] mt-1 tabular-nums">

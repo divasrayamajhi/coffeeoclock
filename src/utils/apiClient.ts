@@ -226,20 +226,77 @@ export async function saveRemoteCms(
   }
 }
 
+export interface SmtpStatusResponse {
+  configured: boolean;
+  host: string;
+  port: number;
+  secure: boolean;
+  user: string;
+  fromName: string;
+  imapHost: string;
+  imapPort: number;
+  pop3Port: number;
+}
+
+export async function fetchSmtpStatusApi(): Promise<SmtpStatusResponse | null> {
+  if (!inMemoryAuthToken) return null;
+  try {
+    const res = await fetch(`/api/admin/smtp/status?_t=${Date.now()}`, {
+      headers: authHeaders({ 'Cache-Control': 'no-cache', Pragma: 'no-cache' }),
+      cache: 'no-store',
+    });
+    if (!res.ok) return null;
+    return await parseJsonSafe<SmtpStatusResponse>(res);
+  } catch {
+    return null;
+  }
+}
+
+export async function sendSmtpTestEmailApi(
+  toEmail?: string
+): Promise<{ ok: boolean; message?: string; error?: string }> {
+  if (!inMemoryAuthToken) {
+    return { ok: false, error: 'Admin sign-in required.' };
+  }
+  try {
+    const res = await fetch('/api/admin/smtp/test', {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ toEmail }),
+    });
+    const json = await parseJsonSafe<{ ok?: boolean; message?: string; error?: string }>(res);
+    if (!res.ok || !json?.ok) {
+      return { ok: false, error: json?.error || `SMTP test failed (HTTP ${res.status}).` };
+    }
+    return { ok: true, message: json.message || 'Test email sent.' };
+  } catch {
+    return { ok: false, error: 'Could not reach SMTP test endpoint.' };
+  }
+}
+
 export async function submitPublicFormApi(
-  submission: FormSubmission
-): Promise<{ ok: boolean; submission?: FormSubmission }> {
+  submission: FormSubmission & { ccEmail?: string; subjectPrefix?: string }
+): Promise<{ ok: boolean; smtpSent?: boolean; submission?: FormSubmission; error?: string }> {
   try {
     const res = await fetch('/api/submissions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(submission),
     });
-    if (!res.ok) return { ok: false };
-    const json = await parseJsonSafe<{ ok: boolean; submission?: FormSubmission }>(res);
-    return { ok: Boolean(json?.ok), submission: json?.submission };
+    const json = await parseJsonSafe<{
+      ok: boolean;
+      smtpSent?: boolean;
+      submission?: FormSubmission;
+      error?: string;
+    }>(res);
+    if (!res.ok) return { ok: false, error: json?.error };
+    return {
+      ok: Boolean(json?.ok),
+      smtpSent: Boolean(json?.smtpSent),
+      submission: json?.submission,
+    };
   } catch {
-    return { ok: false };
+    return { ok: false, error: 'Could not reach form submission server.' };
   }
 }
 

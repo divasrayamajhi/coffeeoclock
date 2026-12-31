@@ -3,9 +3,12 @@ import {
   ArrowLeft,
   ArrowRight,
   Calendar,
+  Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Clock,
+  ExternalLink,
   FileText,
   Mail,
   MapPin,
@@ -18,7 +21,11 @@ import {
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import { CmsPage, MediaAsset, PageBlock } from '../../types/cms';
-import { buildProductWhatsAppHref, formatNpr } from '../../utils/mediaUtils';
+import {
+  buildProductWhatsAppHref,
+  formatNpr,
+  sanitizeNavigationHref,
+} from '../../utils/mediaUtils';
 import { MediaRenderer } from '../MediaRenderer';
 import { ParallaxFrame, ScrollReveal } from '../ScrollMotion';
 import { ViewOnlyPdfViewer } from '../ViewOnlyPdfViewer';
@@ -850,6 +857,30 @@ function PageBlockRenderer({
     );
   }
 
+  if (block.type === 'curriculum') {
+    return (
+      <SubPageCurriculumBlock
+        block={block}
+        panelCls={panelCls}
+        panelStyle={panelStyle}
+        innerRadius={innerRadius}
+        isDark={isDark}
+      />
+    );
+  }
+
+  if (block.type === 'branches-grid') {
+    return (
+      <SubPageBranchesGridBlock
+        block={block}
+        panelCls={panelCls}
+        panelStyle={panelStyle}
+        innerRadius={innerRadius}
+        isDark={isDark}
+      />
+    );
+  }
+
   if (block.type === 'form-embed') {
     return (
       <CmsFormEmbed
@@ -1104,7 +1135,20 @@ function SubPageMenuPricingBlock({
                           </div>
 
                           <div className="md:col-span-3 text-right shrink-0 flex items-baseline justify-end gap-x-1">
-                            <span className="font-mono text-xs sm:text-base font-medium tabular-nums whitespace-nowrap">
+                            <span
+                              className="font-mono tabular-nums whitespace-nowrap"
+                              style={{
+                                fontSize: `${Math.min(
+                                  28,
+                                  Math.max(12, data.settings.menuPriceStyle?.fontSizePx || 16)
+                                )}px`,
+                                fontWeight: data.settings.menuPriceStyle?.bold !== false ? 700 : 400,
+                                fontStyle: data.settings.menuPriceStyle?.italic ? 'italic' : 'normal',
+                                color: data.settings.menuPriceStyle?.color?.trim()
+                                  ? data.settings.menuPriceStyle.color.trim()
+                                  : undefined,
+                              }}
+                            >
                               {formatNpr(item.priceNpr)}
                             </span>
                             {unitLabel && (
@@ -1688,6 +1732,382 @@ function SubPageGalleryBlock({
           </div>
         </div>
       )}
+    </section>
+  );
+}
+
+function SubPageCurriculumBlock({
+  block,
+  panelCls,
+  panelStyle,
+  innerRadius,
+  isDark,
+}: {
+  block: PageBlock;
+  panelCls: string;
+  panelStyle: React.CSSProperties;
+  innerRadius: string;
+  isDark: boolean;
+}) {
+  const { data } = useCms();
+  const { theme } = data.settings;
+  const accentColor = isDark ? '#B7D8C9' : theme.accentColor;
+  const mutedColor = isDark ? 'rgba(255,255,255,0.72)' : theme.mutedTextColor;
+  const modules = block.curriculumModules || [];
+  const [openIds, setOpenIds] = useState<Record<string, boolean>>(() =>
+    modules.reduce<Record<string, boolean>>((acc, mod, idx) => {
+      acc[mod.id] = idx < 2;
+      return acc;
+    }, {})
+  );
+
+  const toggleModule = (id: string) => {
+    setOpenIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const expandAll = () => {
+    const allOpen = modules.every((m) => openIds[m.id]);
+    const next: Record<string, boolean> = {};
+    for (const m of modules) next[m.id] = !allOpen;
+    setOpenIds(next);
+  };
+
+  const allExpanded = modules.length > 0 && modules.every((m) => openIds[m.id]);
+
+  return (
+    <section className={panelCls} style={panelStyle}>
+      <ScrollReveal>
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
+          <div className="max-w-2xl">
+            {block.eyebrow && (
+              <p
+                className="text-xs font-medium tracking-[0.14em] uppercase mb-3"
+                style={{ color: accentColor }}
+              >
+                {block.eyebrow}
+              </p>
+            )}
+            <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
+              {block.heading}
+            </h2>
+            {block.body && (
+              <p className="mt-4 text-sm lg:text-base leading-relaxed" style={{ color: mutedColor }}>
+                {block.body}
+              </p>
+            )}
+          </div>
+
+          {modules.length > 1 && (
+            <button
+              type="button"
+              onClick={expandAll}
+              className="self-start md:self-end text-xs font-medium underline underline-offset-4 hover:opacity-80 cursor-pointer shrink-0"
+              style={{ color: accentColor }}
+            >
+              {allExpanded ? 'Collapse All Modules' : 'Expand All Modules'}
+            </button>
+          )}
+        </div>
+
+        {modules.length === 0 ? (
+          <p className="text-sm" style={{ color: mutedColor }}>
+            Curriculum modules can be added in Admin CMS under Pages.
+          </p>
+        ) : (
+          <div
+            className={`divide-y border-t border-b ${
+              isDark
+                ? 'divide-white/12 border-white/12'
+                : 'divide-black/10 border-black/10'
+            }`}
+          >
+            {modules.map((mod, idx) => {
+              const isOpen = Boolean(openIds[mod.id]);
+              return (
+                <article key={mod.id} className="py-6 sm:py-7">
+                  <button
+                    type="button"
+                    onClick={() => toggleModule(mod.id)}
+                    aria-expanded={isOpen}
+                    className="w-full text-left flex items-start justify-between gap-4 cursor-pointer group"
+                  >
+                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-2 lg:gap-6 flex-1 min-w-0 items-baseline">
+                      <div className="lg:col-span-3 flex items-baseline gap-3">
+                        <span
+                          className="font-mono text-xs font-semibold uppercase tracking-[0.12em] tabular-nums"
+                          style={{ color: accentColor }}
+                        >
+                          {mod.code || `Module ${String(idx + 1).padStart(2, '0')}`}
+                        </span>
+                        {mod.duration && (
+                          <span
+                            className="font-mono text-[11px] tabular-nums"
+                            style={{ color: mutedColor }}
+                          >
+                            · {mod.duration}
+                          </span>
+                        )}
+                      </div>
+                      <div className="lg:col-span-9">
+                        <h3 className="font-editorial text-xl sm:text-2xl font-medium leading-snug group-hover:opacity-80 transition-opacity">
+                          {mod.title}
+                        </h3>
+                        {mod.summary && (
+                          <p
+                            className="mt-1.5 text-sm leading-relaxed"
+                            style={{ color: mutedColor }}
+                          >
+                            {mod.summary}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <ChevronDown
+                      className={`w-5 h-5 shrink-0 mt-1 transition-transform duration-200 ${
+                        isOpen ? 'rotate-180' : ''
+                      }`}
+                      style={{ color: accentColor }}
+                    />
+                  </button>
+
+                  {isOpen && (
+                    <div className="mt-5 lg:grid lg:grid-cols-12 lg:gap-6">
+                      <div className="lg:col-start-4 lg:col-span-9 space-y-4">
+                        {mod.topics && mod.topics.length > 0 && (
+                          <ul className="space-y-2">
+                            {mod.topics.map((topic, tIdx) => (
+                              <li
+                                key={`${mod.id}-t-${tIdx}`}
+                                className="flex items-start gap-2.5 text-sm leading-relaxed"
+                                style={{ color: isDark ? '#ECECE7' : theme.textColor }}
+                              >
+                                <Check
+                                  className="w-4 h-4 shrink-0 mt-0.5"
+                                  style={{ color: accentColor }}
+                                />
+                                <span>{topic}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+
+                        {mod.outcome?.trim() && (
+                          <div
+                            className={`px-4 py-3 text-xs sm:text-sm leading-relaxed border-l-2 ${
+                              isDark ? 'bg-white/5' : 'bg-black/[0.025]'
+                            }`}
+                            style={{
+                              borderColor: accentColor,
+                              borderRadius: `0 ${innerRadius} ${innerRadius} 0`,
+                              color: isDark ? 'rgba(255,255,255,0.85)' : theme.textColor,
+                            }}
+                          >
+                            <span
+                              className="font-mono text-[11px] uppercase tracking-[0.12em] mr-2 font-semibold"
+                              style={{ color: accentColor }}
+                            >
+                              Outcome:
+                            </span>
+                            <span>{mod.outcome}</span>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </ScrollReveal>
+    </section>
+  );
+}
+
+function SubPageBranchesGridBlock({
+  block,
+  panelCls,
+  panelStyle,
+  innerRadius,
+  isDark,
+}: {
+  block: PageBlock;
+  panelCls: string;
+  panelStyle: React.CSSProperties;
+  innerRadius: string;
+  isDark: boolean;
+}) {
+  const { data } = useCms();
+  const { theme, whatsapp } = data.settings;
+  const accentColor = isDark ? '#B7D8C9' : theme.accentColor;
+  const mutedColor = isDark ? 'rgba(255,255,255,0.72)' : theme.mutedTextColor;
+  const branches = block.branches || [];
+
+  return (
+    <section className={panelCls} style={panelStyle}>
+      <ScrollReveal>
+        <div className="max-w-2xl mb-10">
+          {block.eyebrow && (
+            <p
+              className="text-xs font-medium tracking-[0.14em] uppercase mb-3"
+              style={{ color: accentColor }}
+            >
+              {block.eyebrow}
+            </p>
+          )}
+          <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
+            {block.heading}
+          </h2>
+          {block.body && (
+            <p className="mt-4 text-sm lg:text-base leading-relaxed" style={{ color: mutedColor }}>
+              {block.body}
+            </p>
+          )}
+        </div>
+
+        {branches.length === 0 ? (
+          <p className="text-sm" style={{ color: mutedColor }}>
+            Add branch locations inside Admin CMS under Pages.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
+            {branches.map((branch) => {
+              const safeMapHref = sanitizeNavigationHref(branch.mapUrl || '');
+              const whatsappHref = buildProductWhatsAppHref(
+                branch.name,
+                branch.whatsappMessage,
+                whatsapp,
+                branch.phone
+              );
+
+              return (
+                <article
+                  key={branch.id}
+                  className={`flex flex-col justify-between overflow-hidden border transition-shadow hover:shadow-[0_18px_42px_-24px_rgba(19,21,9,0.28)] ${
+                    isDark ? 'border-white/15 bg-white/[0.03]' : 'border-black/10'
+                  }`}
+                  style={{
+                    backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : theme.backgroundColor,
+                    borderRadius: innerRadius,
+                  }}
+                >
+                  <div>
+                    <div className="aspect-[16/10] w-full overflow-hidden bg-black/10">
+                      <MediaRenderer
+                        src={branch.imageUrl || ''}
+                        alt={branch.name}
+                        mediaType="image"
+                        className="w-full h-full object-cover"
+                        fallbackTitle={branch.name}
+                      />
+                    </div>
+
+                    <div className="p-6 sm:p-7">
+                      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs mb-2">
+                        {branch.city && (
+                          <span className="font-semibold" style={{ color: accentColor }}>
+                            {branch.city}
+                          </span>
+                        )}
+                        {branch.city && branch.tag && (
+                          <span aria-hidden="true" style={{ color: mutedColor }}>
+                            ·
+                          </span>
+                        )}
+                        {branch.tag && (
+                          <span style={{ color: mutedColor }}>{branch.tag}</span>
+                        )}
+                      </div>
+
+                      <h3 className="font-editorial text-2xl sm:text-[1.65rem] font-medium leading-snug">
+                        {branch.name}
+                      </h3>
+
+                      <div
+                        className="mt-4 pt-4 border-t border-current/10 space-y-2 text-xs sm:text-sm"
+                        style={{ color: mutedColor }}
+                      >
+                        {branch.address && (
+                          <div className="flex items-start gap-2.5">
+                            <MapPin
+                              className="w-4 h-4 shrink-0 mt-0.5"
+                              style={{ color: accentColor }}
+                            />
+                            <span>{branch.address}</span>
+                          </div>
+                        )}
+                        {branch.hours && (
+                          <div className="flex items-start gap-2.5">
+                            <Clock
+                              className="w-4 h-4 shrink-0 mt-0.5"
+                              style={{ color: accentColor }}
+                            />
+                            <span>{branch.hours}</span>
+                          </div>
+                        )}
+                        {branch.phone && (
+                          <div className="flex items-start gap-2.5">
+                            <Phone
+                              className="w-4 h-4 shrink-0 mt-0.5"
+                              style={{ color: accentColor }}
+                            />
+                            <span className="font-mono tabular-nums">{branch.phone}</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {branch.facilities && branch.facilities.length > 0 && (
+                        <ul className="mt-5 pt-4 border-t border-current/10 space-y-1.5">
+                          {branch.facilities.map((fac, fIdx) => (
+                            <li
+                              key={`${branch.id}-f-${fIdx}`}
+                              className="flex items-start gap-2 text-xs leading-relaxed"
+                              style={{ color: isDark ? '#E5E7E1' : theme.textColor }}
+                            >
+                              <Check
+                                className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                                style={{ color: accentColor }}
+                              />
+                              <span>{fac}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="px-6 sm:px-7 pb-6 pt-2 flex flex-wrap items-center gap-3">
+                    {whatsappHref && (
+                      <a
+                        href={whatsappHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-2 px-5 py-2.5 text-xs font-semibold text-white rounded-full hover:opacity-90 transition-opacity"
+                        style={{ backgroundColor: theme.accentColor }}
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        <span>Enquire Branch</span>
+                      </a>
+                    )}
+                    {safeMapHref && (
+                      <a
+                        href={safeMapHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-4 py-2.5 text-xs font-medium rounded-full border border-current/25 hover:border-current/60 transition-colors"
+                      >
+                        <span>Directions</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </ScrollReveal>
     </section>
   );
 }
