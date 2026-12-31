@@ -266,6 +266,13 @@ export const DEFAULT_CMS_DATA: CmsData = {
       compressFormAttachments: true,
       lazyLoadImages: true,
     },
+    maintenance: {
+      enabled: false,
+      eyebrow: 'Scheduled Maintenance',
+      headline: 'We are brewing something fresh.',
+      message:
+        'Most of our website is temporarily offline while we make updates. Use the notice below to visit our active page.',
+    },
     popup: {
       enabled: false,
       style: 'modal',

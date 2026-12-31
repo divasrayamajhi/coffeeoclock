@@ -6,6 +6,7 @@ import {
   HardDrive,
   KeyRound,
   RotateCcw,
+  ShieldAlert,
   ShieldCheck,
   Trash2,
   Upload,
@@ -169,6 +170,115 @@ export function SiteSettingsManager() {
         <p className="text-xs text-[#6B635B] mt-0.5">
           Edit brand details, Bharatpur location, contact numbers, Admin ID &amp; password, self-hosting setup, and JSON backups.
         </p>
+      </div>
+
+      {/* Maintenance Mode Quick Control */}
+      <div
+        className={`border rounded-lg p-6 space-y-4 ${
+          settings.maintenance?.enabled
+            ? 'bg-[#FFFBEB] border-[#D97706]/50'
+            : 'bg-white border-[#E6E2DA]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <ShieldAlert
+              className={`w-4 h-4 shrink-0 mt-0.5 ${
+                settings.maintenance?.enabled ? 'text-[#B45309]' : 'text-[#07503F]'
+              }`}
+            />
+            <div>
+              <h3 className="text-sm font-semibold text-[#171412]">
+                Website Maintenance Mode
+              </h3>
+              <p className="text-xs text-[#5C554E] mt-0.5 leading-relaxed">
+                When turned on, only the <strong>Website Pop-Up</strong> and its{' '}
+                <strong>Button Link Target</strong> page remain accessible. Every other storefront
+                route is blocked until you switch Maintenance Mode off.
+              </p>
+            </div>
+          </div>
+          <label className="inline-flex items-center gap-2.5 text-xs font-semibold cursor-pointer shrink-0">
+            <input
+              type="checkbox"
+              checked={Boolean(settings.maintenance?.enabled)}
+              onChange={(e) =>
+                updateSettings({
+                  maintenance: {
+                    ...settings.maintenance,
+                    enabled: e.target.checked,
+                  },
+                })
+              }
+              className="w-4 h-4 accent-[#B45309]"
+            />
+            <span
+              className={
+                settings.maintenance?.enabled ? 'text-[#B45309]' : 'text-[#6B635B]'
+              }
+            >
+              {settings.maintenance?.enabled ? 'Maintenance Active' : 'Off (Full Site Live)'}
+            </span>
+          </label>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-black/8">
+          <div>
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">
+              Unlocked Button Link Target Page
+            </label>
+            <input
+              type="text"
+              list="settings-maintenance-targets"
+              value={settings.popup?.ctaTarget || ''}
+              onChange={(e) =>
+                updateSettings({
+                  popup: {
+                    ...settings.popup,
+                    ctaTarget: e.target.value,
+                  },
+                })
+              }
+              placeholder="/events-workshops or /house-menu"
+              className="w-full px-3 py-2 text-xs font-mono border border-[#DCD6CC] rounded-md bg-white focus:outline-none focus:border-[#07503F]"
+            />
+            <datalist id="settings-maintenance-targets">
+              {data.pages
+                .filter((p) => p.published && p.slug !== '/')
+                .map((p) => (
+                  <option key={p.id} value={p.slug} label={p.title} />
+                ))}
+              {data.events
+                .filter((ev) => ev.published)
+                .map((ev) => (
+                  <option
+                    key={ev.id}
+                    value={`/events-workshops/${ev.slug}`}
+                    label={`Event: ${ev.title}`}
+                  />
+                ))}
+            </datalist>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#2A2521] mb-1">
+              Maintenance Backdrop Headline
+            </label>
+            <input
+              type="text"
+              value={settings.maintenance?.headline || ''}
+              onChange={(e) =>
+                updateSettings({
+                  maintenance: {
+                    ...settings.maintenance,
+                    headline: e.target.value,
+                  },
+                })
+              }
+              placeholder="We are brewing something fresh."
+              className="w-full px-3 py-2 text-xs border border-[#DCD6CC] rounded-md bg-white focus:outline-none focus:border-[#07503F]"
+            />
+          </div>
+        </div>
       </div>
 
       <div className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-4">
@@ -486,21 +596,24 @@ export function SiteSettingsManager() {
             <span className="font-mono text-[#171412]">.env</span> and set{' '}
             <span className="font-mono text-[#171412]">ADMIN_ID</span>,{' '}
             <span className="font-mono text-[#171412]">ADMIN_PASSWORD</span>,{' '}
-            <span className="font-mono text-[#171412]">AUTH_SECRET</span>, and an optional{' '}
+            <span className="font-mono text-[#171412]">AUTH_SECRET</span>,{' '}
+            <span className="font-mono text-[#171412]">SMTP_PASS</span>, and an optional{' '}
             <span className="font-mono text-[#171412]">DATA_DIR</span> path.
           </li>
           <li>
-            Install dependencies and build with{' '}
-            <span className="font-mono text-[#171412]">npm install &amp;&amp; npm run build</span>,
-            then start the production server with{' '}
-            <span className="font-mono text-[#171412]">NODE_ENV=production npm start</span> (Node
-            22+) or <span className="font-mono text-[#171412]">NODE_ENV=production npx tsx server.ts</span>.
+            Build the frontend and Node 20 CommonJS server bundle with{' '}
+            <span className="font-mono text-[#171412]">npm run build</span> (creates{' '}
+            <span className="font-mono text-[#171412]">dist/</span> and{' '}
+            <span className="font-mono text-[#171412]">server.cjs</span>).
           </li>
           <li>
-            Point your domain reverse proxy (Nginx / Caddy / cPanel Node App) to port{' '}
-            <span className="font-mono text-[#171412]">3000</span> (or your chosen{' '}
-            <span className="font-mono text-[#171412]">PORT</span>). All CMS content, uploaded
-            media, and private registration attachments persist inside{' '}
+            In <span className="font-semibold text-[#171412]">cPanel &rarr; Setup Node.js App</span>
+            , select <span className="font-mono text-[#171412]">Node.js 20.x</span>,{' '}
+            <span className="font-mono text-[#171412]">Production</span> mode, set{' '}
+            <span className="font-mono text-[#171412]">Application startup file</span> to{' '}
+            <span className="font-mono text-[#171412]">server.cjs</span>, click{' '}
+            <span className="font-semibold text-[#171412]">Run NPM Install</span>, and restart. All
+            CMS content, uploaded media, and private registration attachments persist inside{' '}
             <span className="font-mono text-[#171412]">DATA_DIR</span>.
           </li>
         </ol>

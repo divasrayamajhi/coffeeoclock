@@ -5,19 +5,38 @@
  * - Self-hosted Production (`NODE_ENV=production`): serves built dist/ SPA + full /api/* backend with persistent local disk storage.
  * - Also matches the /api/* contract of /functions/api/[[route]].ts if deployed on Cloudflare Pages.
  */
-import 'dotenv/config';
+import dotenv from 'dotenv';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import express, { Request, Response, NextFunction } from 'express';
 import nodemailer from 'nodemailer';
 
-const PORT = Number(process.env.PORT || 3000);
-const IS_PROD = process.env.NODE_ENV === 'production';
+declare const __IS_CPANEL_BUNDLE__: boolean | undefined;
+
+const IS_BUNDLED_SERVER =
+  typeof __IS_CPANEL_BUNDLE__ !== 'undefined' && __IS_CPANEL_BUNDLE__ === true;
+
+const APP_ROOT =
+  IS_BUNDLED_SERVER && typeof __dirname === 'string' ? __dirname : process.cwd();
+
+dotenv.config({ path: path.resolve(APP_ROOT, '.env') });
+
+const RAW_PORT = process.env.PORT?.trim();
+const LISTEN_TARGET: number | string = RAW_PORT
+  ? /^\d+$/.test(RAW_PORT)
+    ? Number(RAW_PORT)
+    : RAW_PORT
+  : 3000;
+
+const IS_PROD =
+  process.env.NODE_ENV === 'production' ||
+  process.env.PASSENGER_APP_ENV === 'production' ||
+  IS_BUNDLED_SERVER;
 
 const DATA_DIR = process.env.DATA_DIR?.trim()
-  ? path.resolve(process.env.DATA_DIR.trim())
-  : path.resolve(process.cwd(), '.local-data');
+  ? path.resolve(APP_ROOT, process.env.DATA_DIR.trim())
+  : path.resolve(APP_ROOT, '.local-data');
 const MEDIA_DIR = path.resolve(DATA_DIR, 'media');
 const ATTACHMENTS_DIR = path.resolve(DATA_DIR, 'attachments');
 const CMS_FILE = path.resolve(DATA_DIR, 'cms.json');
@@ -1190,6 +1209,11 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  // Return clean JSON 404 for unknown API paths instead of SPA HTML
+  app.use('/api', (_req, res) => {
+    res.status(404).json({ error: 'API endpoint not found.' });
+  });
+
   // Frontend serving: Vite middleware in dev, static dist/ in production
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
@@ -1199,16 +1223,22 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    const distDir = path.resolve(process.cwd(), 'dist');
+    const distDir = path.resolve(APP_ROOT, 'dist');
     app.use(express.static(distDir));
     app.get('*', (_req, res) => {
       res.sendFile(path.resolve(distDir, 'index.html'));
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Coffee O'Clock Nepal server running on http://0.0.0.0:${PORT}`);
-  });
+  if (typeof LISTEN_TARGET === 'number') {
+    app.listen(LISTEN_TARGET, '0.0.0.0', () => {
+      console.log(`Coffee O'Clock Nepal server running on http://0.0.0.0:${LISTEN_TARGET}`);
+    });
+  } else {
+    app.listen(LISTEN_TARGET, () => {
+      console.log(`Coffee O'Clock Nepal server listening on ${LISTEN_TARGET}`);
+    });
+  }
 }
 
 startServer();

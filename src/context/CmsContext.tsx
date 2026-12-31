@@ -146,6 +146,10 @@ function mergeCmsData(parsed: Partial<CmsData>): CmsData {
         ...DEFAULT_CMS_DATA.settings.compression,
         ...(parsed.settings?.compression || {}),
       },
+      maintenance: {
+        ...DEFAULT_CMS_DATA.settings.maintenance,
+        ...(parsed.settings?.maintenance || {}),
+      },
       popup: {
         ...DEFAULT_CMS_DATA.settings.popup,
         ...(parsed.settings?.popup || {}),

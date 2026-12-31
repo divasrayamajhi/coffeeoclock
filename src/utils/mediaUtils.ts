@@ -113,6 +113,10 @@ export function sanitizeNavigationHref(raw: string): string | null {
       return trimmed;
     }
   } catch {
+    // Allow clean relative internal slugs like "house-menu" or "events-workshops/friday"
+    if (/^[a-zA-Z0-9][a-zA-Z0-9/_?=&.-]*$/.test(trimmed) && !trimmed.includes(':')) {
+      return `/${trimmed}`;
+    }
     return null;
   }
   return null;

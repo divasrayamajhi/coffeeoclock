@@ -139,7 +139,11 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
       id: 'popup',
       label: 'Website Pop-Up',
       icon: <Megaphone className="w-3.5 h-3.5" />,
-      meta: data.settings.popup?.enabled ? 'On' : 'Off',
+      meta: data.settings.maintenance?.enabled
+        ? 'Maint.'
+        : data.settings.popup?.enabled
+        ? 'On'
+        : 'Off',
     },
     {
       id: 'footer',
@@ -319,6 +323,37 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
             </button>
           </div>
         </header>
+
+        {data.settings.maintenance?.enabled && (
+          <div className="mx-4 sm:mx-6 mt-4 px-4 py-3 bg-[#FFFBEB] border border-[#D97706]/45 rounded-md flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-[#78350F]">
+            <div className="flex items-start sm:items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 sm:mt-0 text-[#B45309]" />
+              <span>
+                <strong>Maintenance Mode is active.</strong> Only the Website Pop-Up
+                {data.settings.popup?.ctaTarget?.trim() &&
+                data.settings.popup.ctaTarget.trim() !== '/' ? (
+                  <>
+                    {' '}
+                    and{' '}
+                    <code className="font-mono font-semibold text-[#171412]">
+                      {data.settings.popup.ctaTarget.trim()}
+                    </code>
+                  </>
+                ) : (
+                  ''
+                )}{' '}
+                are accessible to visitors.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveTab('popup')}
+              className="px-3 py-1.5 text-[11px] font-semibold bg-[#B45309] text-white rounded hover:opacity-90 whitespace-nowrap self-start sm:self-auto cursor-pointer"
+            >
+              Manage Maintenance Mode
+            </button>
+          </div>
+        )}
 
         {kvMissing && (
           <div className="mx-4 sm:mx-6 mt-4 px-4 py-3 bg-[#FEF2F2] border border-[#DC2626]/30 rounded-md flex items-center gap-2.5 text-xs text-[#991B1B]">

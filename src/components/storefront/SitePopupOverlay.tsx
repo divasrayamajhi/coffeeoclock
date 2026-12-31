@@ -13,6 +13,7 @@ interface SitePopupOverlayProps {
   onNavigate: (path: string) => void;
   previewConfig?: SitePopupConfig;
   forceVisible?: boolean;
+  maintenanceMode?: boolean;
   onPreviewClose?: () => void;
 }
 
@@ -74,18 +75,19 @@ export function SitePopupOverlay({
   onNavigate,
   previewConfig,
   forceVisible = false,
+  maintenanceMode = false,
   onPreviewClose,
 }: SitePopupOverlayProps) {
   const { data, addSubmission } = useCms();
   const { theme } = data.settings;
   const popup = previewConfig || data.settings.popup;
 
-  const [visible, setVisible] = useState(forceVisible);
+  const [visible, setVisible] = useState(forceVisible || maintenanceMode);
   const [email, setEmail] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
   useEffect(() => {
-    if (forceVisible) {
+    if (forceVisible || maintenanceMode) {
       setVisible(true);
       setSubmitted(false);
       setEmail('');
@@ -115,6 +117,7 @@ export function SitePopupOverlay({
     return () => window.clearTimeout(timer);
   }, [
     forceVisible,
+    maintenanceMode,
     popup?.enabled,
     popup?.delaySeconds,
     popup?.frequency,
@@ -124,7 +127,7 @@ export function SitePopupOverlay({
   ]);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || maintenanceMode) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         handleDismiss();
@@ -133,11 +136,12 @@ export function SitePopupOverlay({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visible, forceVisible, popup?.frequency]);
+  }, [visible, forceVisible, maintenanceMode, popup?.frequency]);
 
   if (!popup || !visible) return null;
 
   const handleDismiss = () => {
+    if (maintenanceMode) return;
     if (!forceVisible) {
       persistDismissal(popup.frequency);
     }
@@ -145,32 +149,46 @@ export function SitePopupOverlay({
     onPreviewClose?.();
   };
 
-  const handleActionClick = () => {
-    if (popup.purpose === 'privacy') {
-      handleDismiss();
-      return;
-    }
-
+  const navigateToTarget = () => {
     const safeHref = sanitizeNavigationHref(popup.ctaTarget || '');
     if (!safeHref) {
-      handleDismiss();
+      if (!maintenanceMode) handleDismiss();
       return;
     }
 
-    if (!forceVisible) {
+    if (!forceVisible && !maintenanceMode) {
       persistDismissal(popup.frequency);
+      setVisible(false);
     }
-    setVisible(false);
     onPreviewClose?.();
 
     if (safeHref.startsWith('/')) {
       onNavigate(safeHref);
     } else if (popup.ctaOpenInNewTab) {
-      window.open(safeHref, '_blank', 'noopener,noreferrer');
+      const a = document.createElement('a');
+      a.href = safeHref;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
     } else {
       window.location.assign(safeHref);
     }
   };
+
+  const handleActionClick = () => {
+    if (popup.purpose === 'privacy' && !maintenanceMode) {
+      handleDismiss();
+      return;
+    }
+    navigateToTarget();
+  };
+
+  const safeMaintenanceTarget = maintenanceMode
+    ? sanitizeNavigationHref(popup.ctaTarget || '')
+    : '';
+  const hasMaintenanceTargetLink = Boolean(
+    safeMaintenanceTarget && safeMaintenanceTarget !== '/'
+  );
 
   const handleSignupSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -263,7 +281,7 @@ export function SitePopupOverlay({
               )
             ) : (
               <>
-                {popup.ctaLabel?.trim() && (
+                {popup.ctaLabel?.trim() && (!maintenanceMode || hasMaintenanceTargetLink) && (
                   <button
                     type="button"
                     onClick={handleActionClick}
@@ -273,7 +291,7 @@ export function SitePopupOverlay({
                     {popup.ctaLabel}
                   </button>
                 )}
-                {popup.dismissLabel?.trim() && (
+                {!maintenanceMode && popup.dismissLabel?.trim() && (
                   <button
                     type="button"
                     onClick={handleDismiss}
@@ -285,14 +303,26 @@ export function SitePopupOverlay({
               </>
             )}
 
-            <button
-              type="button"
-              onClick={handleDismiss}
-              aria-label="Close notice"
-              className="p-1.5 text-white/70 hover:text-white rounded-full cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
+            {popup.purpose === 'signup' && hasMaintenanceTargetLink && (
+              <button
+                type="button"
+                onClick={navigateToTarget}
+                className="px-3.5 py-1.5 text-xs font-semibold text-white border border-white/30 rounded-full hover:bg-white/10 cursor-pointer whitespace-nowrap"
+              >
+                Open Page
+              </button>
+            )}
+
+            {!maintenanceMode && (
+              <button
+                type="button"
+                onClick={handleDismiss}
+                aria-label="Close notice"
+                className="p-1.5 text-white/70 hover:text-white rounded-full cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -318,14 +348,16 @@ export function SitePopupOverlay({
             borderRadius: cardRadius,
           }}
         >
-          <button
-            type="button"
-            onClick={handleDismiss}
-            aria-label="Close popup"
-            className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-black/45 text-white hover:bg-black/65 flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          {!maintenanceMode && (
+            <button
+              type="button"
+              onClick={handleDismiss}
+              aria-label="Close popup"
+              className="absolute top-3 right-3 z-10 w-8 h-8 rounded-full bg-black/45 text-white hover:bg-black/65 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
 
           {hasImage && (
             <div className="aspect-[16/9] overflow-hidden bg-black/5">
@@ -381,7 +413,7 @@ export function SitePopupOverlay({
                       >
                         {popup.ctaLabel || 'Join Now'}
                       </button>
-                      {popup.dismissLabel?.trim() && (
+                      {!maintenanceMode && popup.dismissLabel?.trim() && (
                         <button
                           type="button"
                           onClick={handleDismiss}
@@ -396,7 +428,7 @@ export function SitePopupOverlay({
                 )
               ) : (
                 <div className="flex items-center gap-2.5 flex-wrap">
-                  {popup.ctaLabel?.trim() && (
+                  {popup.ctaLabel?.trim() && (!maintenanceMode || hasMaintenanceTargetLink) && (
                     <button
                       type="button"
                       onClick={handleActionClick}
@@ -406,7 +438,7 @@ export function SitePopupOverlay({
                       {popup.ctaLabel}
                     </button>
                   )}
-                  {popup.dismissLabel?.trim() && (
+                  {!maintenanceMode && popup.dismissLabel?.trim() && (
                     <button
                       type="button"
                       onClick={handleDismiss}
@@ -417,6 +449,17 @@ export function SitePopupOverlay({
                     </button>
                   )}
                 </div>
+              )}
+
+              {popup.purpose === 'signup' && hasMaintenanceTargetLink && (
+                <button
+                  type="button"
+                  onClick={navigateToTarget}
+                  className="mt-3 w-full px-4 py-2 text-xs font-semibold border border-black/15 rounded-full hover:bg-black/5 cursor-pointer"
+                  style={{ color: theme.textColor }}
+                >
+                  Continue to Active Page
+                </button>
               )}
             </div>
           </div>
@@ -445,14 +488,16 @@ export function SitePopupOverlay({
           borderRadius: cardRadius,
         }}
       >
-        <button
-          type="button"
-          onClick={handleDismiss}
-          aria-label="Close modal"
-          className="absolute top-3.5 right-3.5 z-10 w-8 h-8 rounded-full bg-black/45 text-white hover:bg-black/65 flex items-center justify-center cursor-pointer"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        {!maintenanceMode && (
+          <button
+            type="button"
+            onClick={handleDismiss}
+            aria-label="Close modal"
+            className="absolute top-3.5 right-3.5 z-10 w-8 h-8 rounded-full bg-black/45 text-white hover:bg-black/65 flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        )}
 
         {hasImage && (
           <div className="md:col-span-5 aspect-[16/10] md:aspect-auto md:min-h-[320px] bg-black/5 overflow-hidden">
@@ -510,7 +555,7 @@ export function SitePopupOverlay({
                     >
                       {popup.ctaLabel || 'Join Now'}
                     </button>
-                    {popup.dismissLabel?.trim() && (
+                    {!maintenanceMode && popup.dismissLabel?.trim() && (
                       <button
                         type="button"
                         onClick={handleDismiss}
@@ -525,7 +570,7 @@ export function SitePopupOverlay({
               )
             ) : (
               <div className="flex items-center gap-3 flex-wrap">
-                {popup.ctaLabel?.trim() && (
+                {popup.ctaLabel?.trim() && (!maintenanceMode || hasMaintenanceTargetLink) && (
                   <button
                     type="button"
                     onClick={handleActionClick}
@@ -535,7 +580,7 @@ export function SitePopupOverlay({
                     {popup.ctaLabel}
                   </button>
                 )}
-                {popup.dismissLabel?.trim() && (
+                {!maintenanceMode && popup.dismissLabel?.trim() && (
                   <button
                     type="button"
                     onClick={handleDismiss}
@@ -545,6 +590,19 @@ export function SitePopupOverlay({
                     {popup.dismissLabel}
                   </button>
                 )}
+              </div>
+            )}
+
+            {popup.purpose === 'signup' && hasMaintenanceTargetLink && (
+              <div className="mt-4 pt-4 border-t border-black/8">
+                <button
+                  type="button"
+                  onClick={navigateToTarget}
+                  className="px-5 py-2 text-xs font-semibold border border-black/15 rounded-full hover:bg-black/5 cursor-pointer"
+                  style={{ color: theme.textColor }}
+                >
+                  Continue to Active Page
+                </button>
               </div>
             )}
           </div>

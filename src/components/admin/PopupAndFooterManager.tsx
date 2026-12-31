@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -6,6 +6,7 @@ import {
   Eye,
   Plus,
   RotateCcw,
+  ShieldAlert,
   Trash2,
   Upload,
 } from 'lucide-react';
@@ -13,6 +14,7 @@ import { useCms } from '../../context/CmsContext';
 import {
   FooterLinkItem,
   FooterSettings,
+  MaintenanceSettings,
   PopupFrequency,
   PopupPosition,
   PopupPurpose,
@@ -85,9 +87,60 @@ const POPUP_PRESETS: Record<
 export function PopupManager() {
   const { data, updateSettings } = useCms();
   const [draft, setDraft] = useState<SitePopupConfig>(() => ({ ...data.settings.popup }));
+  const [maintenanceDraft, setMaintenanceDraft] = useState<MaintenanceSettings>(() => ({
+    enabled: Boolean(data.settings.maintenance?.enabled),
+    eyebrow: data.settings.maintenance?.eyebrow || 'Scheduled Maintenance',
+    headline: data.settings.maintenance?.headline || 'We are brewing something fresh.',
+    message:
+      data.settings.maintenance?.message ||
+      'Most of our website is temporarily offline while we make updates. Use the notice below to visit our active page.',
+  }));
   const [savedNotice, setSavedNotice] = useState('');
   const [uploadNote, setUploadNote] = useState('');
   const [showPreview, setShowPreview] = useState(false);
+
+  useEffect(() => {
+    setMaintenanceDraft((prev) => ({
+      ...prev,
+      enabled: Boolean(data.settings.maintenance?.enabled),
+      eyebrow: data.settings.maintenance?.eyebrow ?? prev.eyebrow,
+      headline: data.settings.maintenance?.headline ?? prev.headline,
+      message: data.settings.maintenance?.message ?? prev.message,
+    }));
+  }, [
+    data.settings.maintenance?.enabled,
+    data.settings.maintenance?.eyebrow,
+    data.settings.maintenance?.headline,
+    data.settings.maintenance?.message,
+  ]);
+
+  const availableTargetOptions = [
+    ...data.pages
+      .filter((p) => p.published && p.slug !== '/')
+      .map((p) => ({ value: p.slug, label: `${p.title} (${p.slug})` })),
+    ...data.events
+      .filter((ev) => ev.published)
+      .map((ev) => ({
+        value: `/events-workshops/${ev.slug}`,
+        label: `Event: ${ev.title}`,
+      })),
+  ];
+
+  const handleToggleMaintenance = (enabled: boolean) => {
+    const nextMaintenance = { ...maintenanceDraft, enabled };
+    setMaintenanceDraft(nextMaintenance);
+    // Persist immediately so switching Maintenance Mode on/off takes effect right away
+    updateSettings({
+      maintenance: nextMaintenance,
+      popup: draft,
+    });
+    setSavedNotice(
+      enabled
+        ? 'Maintenance Mode enabled — only the Website Pop-Up and its Button Link Target page are accessible.'
+        : 'Maintenance Mode disabled — full website is live again.'
+    );
+    window.setTimeout(() => setSavedNotice(''), 3500);
+  };
 
   const handleApplyPreset = (purpose: PopupPurpose) => {
     setDraft((prev) => ({
@@ -118,8 +171,8 @@ export function PopupManager() {
 
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
-    updateSettings({ popup: draft });
-    setSavedNotice('Website pop-up settings saved and published.');
+    updateSettings({ popup: draft, maintenance: maintenanceDraft });
+    setSavedNotice('Website pop-up & maintenance settings saved and published.');
     window.setTimeout(() => setSavedNotice(''), 3000);
   };
 
@@ -165,12 +218,113 @@ export function PopupManager() {
         onSubmit={handleSave}
         className="bg-white border border-[#E6E2DA] rounded-lg p-6 space-y-6"
       >
+        {/* Maintenance Mode Lock Panel */}
+        <div
+          className={`rounded-lg border p-4 sm:p-5 space-y-4 ${
+            maintenanceDraft.enabled
+              ? 'border-[#D97706]/50 bg-[#FFFBEB]'
+              : 'border-[#E6E2DA] bg-[#FAFAF8]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-start gap-2.5 min-w-0 flex-1">
+              <ShieldAlert
+                className={`w-4 h-4 shrink-0 mt-0.5 ${
+                  maintenanceDraft.enabled ? 'text-[#B45309]' : 'text-[#5C554E]'
+                }`}
+              />
+              <div>
+                <div className="text-sm font-semibold text-[#171412]">
+                  Maintenance Mode (Pop-Up &amp; Target Page Only)
+                </div>
+                <p className="text-xs text-[#5C554E] mt-0.5 leading-relaxed">
+                  Locks every other website page so visitors can only see this Website Pop-Up and
+                  open its <strong>Button Link Target</strong> page.{' '}
+                  <span className="font-mono">/admin</span> always stays accessible.
+                </p>
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2.5 text-xs font-semibold cursor-pointer shrink-0">
+              <input
+                type="checkbox"
+                checked={maintenanceDraft.enabled}
+                onChange={(e) => handleToggleMaintenance(e.target.checked)}
+                className="w-4 h-4 accent-[#B45309]"
+              />
+              <span className={maintenanceDraft.enabled ? 'text-[#B45309]' : 'text-[#6B635B]'}>
+                {maintenanceDraft.enabled ? 'Maintenance Active' : 'Off (Full Site Live)'}
+              </span>
+            </label>
+          </div>
+
+          {maintenanceDraft.enabled && (
+            <div className="pt-3 border-t border-[#D97706]/25 space-y-3">
+              <div className="text-xs text-[#78350F] flex flex-wrap items-center gap-1.5">
+                <span>Currently unlocked target page:</span>
+                <span className="font-mono font-semibold text-[#171412]">
+                  {draft.ctaTarget?.trim() && draft.ctaTarget.trim() !== '/'
+                    ? draft.ctaTarget.trim()
+                    : 'None set (Pop-Up only — set Button Link Target below)'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-[#2A2521] mb-1">
+                    Maintenance Eyebrow
+                  </label>
+                  <input
+                    type="text"
+                    value={maintenanceDraft.eyebrow}
+                    onChange={(e) =>
+                      setMaintenanceDraft({ ...maintenanceDraft, eyebrow: e.target.value })
+                    }
+                    placeholder="Scheduled Maintenance"
+                    className="w-full px-3 py-1.5 text-xs border border-[#DCD6CC] rounded-md bg-white"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-[#2A2521] mb-1">
+                    Maintenance Backdrop Headline
+                  </label>
+                  <input
+                    type="text"
+                    value={maintenanceDraft.headline}
+                    onChange={(e) =>
+                      setMaintenanceDraft({ ...maintenanceDraft, headline: e.target.value })
+                    }
+                    placeholder="We are brewing something fresh."
+                    className="w-full px-3 py-1.5 text-xs border border-[#DCD6CC] rounded-md bg-white"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-[11px] font-medium text-[#2A2521] mb-1">
+                    Maintenance Backdrop Message
+                  </label>
+                  <input
+                    type="text"
+                    value={maintenanceDraft.message}
+                    onChange={(e) =>
+                      setMaintenanceDraft({ ...maintenanceDraft, message: e.target.value })
+                    }
+                    placeholder="Most of our website is temporarily offline while we make updates."
+                    className="w-full px-3 py-1.5 text-xs border border-[#DCD6CC] rounded-md bg-white"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
         {/* Master Enable Toggle */}
         <div className="flex flex-wrap items-center justify-between gap-4 pb-5 border-b border-[#EFECE6]">
           <div>
             <div className="text-sm font-semibold text-[#171412]">Enable Website Pop-Up</div>
             <p className="text-xs text-[#6B635B]">
               Turn on to display this overlay to storefront visitors based on your rules below.
+              {maintenanceDraft.enabled
+                ? ' (Automatically forced visible while Maintenance Mode is active.)'
+                : ''}
             </p>
           </div>
           <label className="inline-flex items-center gap-2.5 text-xs font-semibold cursor-pointer">
@@ -423,19 +577,30 @@ export function PopupManager() {
             />
           </div>
 
-          {draft.purpose === 'promo' && (
+          {(draft.purpose === 'promo' || maintenanceDraft.enabled) && (
             <>
               <div>
                 <label className="block text-xs font-medium text-[#2A2521] mb-1">
-                  Button Link Target (Page Slug or https:// URL)
+                  Button Link Target{' '}
+                  <span className="text-[#8A8177] font-normal">
+                    {maintenanceDraft.enabled
+                      ? '(Only unlocked page during Maintenance Mode)'
+                      : '(Page Slug or https:// URL)'}
+                  </span>
                 </label>
                 <input
                   type="text"
+                  list="popup-target-pages"
                   value={draft.ctaTarget}
                   onChange={(e) => setDraft({ ...draft, ctaTarget: e.target.value })}
-                  placeholder="/events-workshops or https://wa.me/..."
+                  placeholder="/events-workshops or /house-menu or https://wa.me/..."
                   className="w-full px-3 py-2 text-sm font-mono border border-[#DCD6CC] rounded-md bg-[#FAFAF8]"
                 />
+                <datalist id="popup-target-pages">
+                  {availableTargetOptions.map((opt) => (
+                    <option key={opt.value} value={opt.value} label={opt.label} />
+                  ))}
+                </datalist>
               </div>
               <div className="flex items-end pb-2">
                 <label className="inline-flex items-center gap-2 text-xs text-[#2A2521] cursor-pointer">

@@ -142,6 +142,13 @@ export interface MediaCompressionSettings {
   lazyLoadImages: boolean;
 }
 
+export interface MaintenanceSettings {
+  enabled: boolean;
+  eyebrow: string;
+  headline: string;
+  message: string;
+}
+
 export interface SiteSettings {
   brandName: string;
   tagline: string;
@@ -165,6 +172,7 @@ export interface SiteSettings {
   footer: FooterSettings;
   menuPriceStyle: MenuPriceStyle;
   compression: MediaCompressionSettings;
+  maintenance: MaintenanceSettings;
 }
 
 export interface HeroSlide {
