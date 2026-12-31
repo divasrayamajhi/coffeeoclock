@@ -8,6 +8,7 @@ import {
   CmsPage,
   WorkshopEvent,
   CatalogItem,
+  ProductItem,
   MediaAsset,
   FormDefinition,
   FormSubmission,
@@ -84,8 +85,12 @@ interface CmsContextValue {
   upsertEvent: (event: WorkshopEvent) => void;
   deleteEvent: (id: string) => void;
   setEvents: (events: WorkshopEvent[]) => void;
+  setMenuCategories: (categories: string[]) => void;
   upsertCatalogItem: (item: CatalogItem) => void;
   deleteCatalogItem: (id: string) => void;
+  upsertProduct: (product: ProductItem) => void;
+  deleteProduct: (id: string) => void;
+  setProducts: (products: ProductItem[]) => void;
   upsertMediaAsset: (asset: MediaAsset) => void;
   deleteMediaAsset: (id: string) => void;
   upsertForm: (form: FormDefinition) => void;
@@ -132,6 +137,27 @@ function mergeCmsData(parsed: Partial<CmsData>): CmsData {
         ...DEFAULT_CMS_DATA.settings.theme,
         ...(parsed.settings?.theme || {}),
       },
+      popup: {
+        ...DEFAULT_CMS_DATA.settings.popup,
+        ...(parsed.settings?.popup || {}),
+      },
+      footer: {
+        ...DEFAULT_CMS_DATA.settings.footer,
+        ...(parsed.settings?.footer || {}),
+        brandDescription:
+          parsed.settings?.footer?.brandDescription ??
+          parsed.settings?.footerNote ??
+          DEFAULT_CMS_DATA.settings.footer.brandDescription,
+        exploreLinks: Array.isArray(parsed.settings?.footer?.exploreLinks)
+          ? parsed.settings.footer.exploreLinks
+          : DEFAULT_CMS_DATA.settings.footer.exploreLinks,
+        secondaryLinks: Array.isArray(parsed.settings?.footer?.secondaryLinks)
+          ? parsed.settings.footer.secondaryLinks
+          : DEFAULT_CMS_DATA.settings.footer.secondaryLinks,
+        bottomLinks: Array.isArray(parsed.settings?.footer?.bottomLinks)
+          ? parsed.settings.footer.bottomLinks
+          : DEFAULT_CMS_DATA.settings.footer.bottomLinks,
+      },
     },
     homeHero: {
       ...DEFAULT_CMS_DATA.homeHero,
@@ -143,7 +169,11 @@ function mergeCmsData(parsed: Partial<CmsData>): CmsData {
       : DEFAULT_CMS_DATA.homePillars,
     pages: Array.isArray(parsed.pages) ? parsed.pages : DEFAULT_CMS_DATA.pages,
     events: Array.isArray(parsed.events) ? parsed.events : DEFAULT_CMS_DATA.events,
+    menuCategories: Array.isArray(parsed.menuCategories)
+      ? parsed.menuCategories
+      : DEFAULT_CMS_DATA.menuCategories,
     catalog: Array.isArray(parsed.catalog) ? parsed.catalog : DEFAULT_CMS_DATA.catalog,
+    products: Array.isArray(parsed.products) ? parsed.products : DEFAULT_CMS_DATA.products,
     media: Array.isArray(parsed.media) ? parsed.media : DEFAULT_CMS_DATA.media,
     forms: Array.isArray(parsed.forms) ? parsed.forms : DEFAULT_CMS_DATA.forms,
     submissions: Array.isArray(parsed.submissions)
@@ -734,6 +764,19 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
     [mutate]
   );
 
+  const setMenuCategories = useCallback(
+    (categories: string[]) => {
+      const cleaned = Array.from(
+        new Set(categories.map((c) => c.trim()).filter(Boolean))
+      );
+      mutate((prev) => ({
+        ...prev,
+        menuCategories: cleaned,
+      }));
+    },
+    [mutate]
+  );
+
   const upsertCatalogItem = useCallback(
     (item: CatalogItem) => {
       mutate((prev) => {
@@ -752,6 +795,39 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
       mutate((prev) => ({
         ...prev,
         catalog: prev.catalog.filter((c) => c.id !== id),
+      }));
+    },
+    [mutate]
+  );
+
+  const upsertProduct = useCallback(
+    (product: ProductItem) => {
+      mutate((prev) => {
+        const exists = prev.products.some((p) => p.id === product.id);
+        const products = exists
+          ? prev.products.map((p) => (p.id === product.id ? product : p))
+          : [...prev.products, product];
+        return { ...prev, products: products.sort((a, b) => a.order - b.order) };
+      });
+    },
+    [mutate]
+  );
+
+  const deleteProduct = useCallback(
+    (id: string) => {
+      mutate((prev) => ({
+        ...prev,
+        products: prev.products.filter((p) => p.id !== id),
+      }));
+    },
+    [mutate]
+  );
+
+  const setProducts = useCallback(
+    (products: ProductItem[]) => {
+      mutate((prev) => ({
+        ...prev,
+        products: products.map((p, i) => ({ ...p, order: i + 1 })),
       }));
     },
     [mutate]
@@ -1003,8 +1079,12 @@ export function CmsProvider({ children }: { children: React.ReactNode }) {
         upsertEvent,
         deleteEvent,
         setEvents,
+        setMenuCategories,
         upsertCatalogItem,
         deleteCatalogItem,
+        upsertProduct,
+        deleteProduct,
+        setProducts,
         upsertMediaAsset,
         deleteMediaAsset,
         upsertForm,

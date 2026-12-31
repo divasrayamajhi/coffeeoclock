@@ -13,10 +13,13 @@ import {
   LayoutDashboard,
   LogOut,
   Mail,
+  Megaphone,
   Menu as MenuIcon,
   MousePointer2,
   Palette,
+  PanelBottom,
   Settings,
+  ShoppingBag,
   X,
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
@@ -26,6 +29,8 @@ import { EventsWorkshopsManager } from './EventsWorkshopsManager';
 import { ThemeAndBrandingManager } from './ThemeAndBrandingManager';
 import { CursorStudioManager, NavigationMenuManager } from './MenuAndCursorManager';
 import { CatalogManager } from './CatalogManager';
+import { ProductsManager } from './ProductsManager';
+import { FooterManager, PopupManager } from './PopupAndFooterManager';
 import { MediaLibraryManager } from './MediaAndSlideshowManager';
 import { FormsManager } from './FormsManager';
 import { SiteSettingsManager } from './SiteSettingsManager';
@@ -35,10 +40,13 @@ type AdminTab =
   | 'home'
   | 'pages'
   | 'events'
+  | 'products'
+  | 'catalog'
+  | 'popup'
+  | 'footer'
   | 'theme'
   | 'navigation'
   | 'cursor'
-  | 'catalog'
   | 'media'
   | 'forms'
   | 'settings';
@@ -96,61 +104,78 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
   };
 
   const navItems: { id: AdminTab; label: string; icon: React.ReactNode; meta?: string }[] = [
-    { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-4 h-4" /> },
+    { id: 'overview', label: 'Overview', icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
     {
       id: 'home',
       label: 'Homepage & Hero',
-      icon: <Home className="w-4 h-4" />,
+      icon: <Home className="w-3.5 h-3.5" />,
       meta: data.homeHero.mode,
     },
     {
       id: 'pages',
       label: 'Pages & Layouts',
-      icon: <FileText className="w-4 h-4" />,
+      icon: <FileText className="w-3.5 h-3.5" />,
       meta: String(data.pages.length),
+    },
+    {
+      id: 'catalog',
+      label: 'House Menu & Categories',
+      icon: <Coffee className="w-3.5 h-3.5" />,
+      meta: String(data.catalog.length),
+    },
+    {
+      id: 'products',
+      label: 'Products (WhatsApp)',
+      icon: <ShoppingBag className="w-3.5 h-3.5" />,
+      meta: String((data.products || []).length),
     },
     {
       id: 'events',
       label: 'Events & Workshops',
-      icon: <Calendar className="w-4 h-4" />,
+      icon: <Calendar className="w-3.5 h-3.5" />,
       meta: String(data.events.length),
+    },
+    {
+      id: 'popup',
+      label: 'Website Pop-Up',
+      icon: <Megaphone className="w-3.5 h-3.5" />,
+      meta: data.settings.popup?.enabled ? 'On' : 'Off',
+    },
+    {
+      id: 'footer',
+      label: 'Editable Footer',
+      icon: <PanelBottom className="w-3.5 h-3.5" />,
     },
     {
       id: 'theme',
       label: 'Theme, Logo & WhatsApp',
-      icon: <Palette className="w-4 h-4" />,
+      icon: <Palette className="w-3.5 h-3.5" />,
     },
     {
       id: 'navigation',
       label: 'Navigation Menu',
-      icon: <MenuIcon className="w-4 h-4" />,
+      icon: <MenuIcon className="w-3.5 h-3.5" />,
       meta: String(data.navigation.filter((n) => n.visible).length),
     },
     {
       id: 'cursor',
       label: 'Custom Cursor',
-      icon: <MousePointer2 className="w-4 h-4" />,
+      icon: <MousePointer2 className="w-3.5 h-3.5" />,
       meta: data.settings.cursor.enabled ? 'On' : 'Off',
-    },
-    {
-      id: 'catalog',
-      label: 'House Menu & Pricing',
-      icon: <Coffee className="w-4 h-4" />,
-      meta: String(data.catalog.length),
     },
     {
       id: 'media',
       label: 'Photos & Videos',
-      icon: <Film className="w-4 h-4" />,
+      icon: <Film className="w-3.5 h-3.5" />,
       meta: String(data.media.length),
     },
     {
       id: 'forms',
       label: 'Forms & Inbox',
-      icon: <Mail className="w-4 h-4" />,
+      icon: <Mail className="w-3.5 h-3.5" />,
       meta: unreadSubmissions > 0 ? `${unreadSubmissions} new` : String(data.forms.length),
     },
-    { id: 'settings', label: 'Site Settings', icon: <Settings className="w-4 h-4" /> },
+    { id: 'settings', label: 'Site Settings', icon: <Settings className="w-3.5 h-3.5" /> },
   ];
 
   const activeNav = navItems.find((n) => n.id === activeTab) || navItems[0];
@@ -159,8 +184,8 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
     <div className="min-h-screen bg-[#F5F4F0] text-[#171412] flex flex-col lg:block">
       {/* Fixed Sidebar (desktop) / Compact Top Bar (mobile) */}
       <aside className="w-full lg:fixed lg:inset-y-0 lg:left-0 lg:w-64 lg:h-screen lg:z-40 bg-[#12100E] text-[#ECE7DF] shrink-0 flex flex-col border-b lg:border-b-0 lg:border-r border-white/10 lg:overflow-hidden">
-        <div className="px-5 h-14 flex items-center justify-between border-b border-white/10 shrink-0">
-          <span className="font-editorial text-xl font-semibold text-white truncate">
+        <div className="px-5 h-13 flex items-center justify-between border-b border-white/10 shrink-0">
+          <span className="font-editorial text-lg font-semibold text-white truncate">
             {data.settings.brandName}
           </span>
           <span className="text-[11px] text-[#A89F95] font-mono">CMS</span>
@@ -168,7 +193,7 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
 
         <nav
           aria-label="CMS Navigation"
-          className="p-2.5 flex lg:flex-col gap-0.5 overflow-x-auto lg:overflow-x-visible lg:overflow-y-hidden flex-1"
+          className="p-2 flex lg:flex-col gap-0.5 overflow-x-auto lg:overflow-x-visible lg:overflow-y-hidden flex-1"
         >
           {navItems.map((item) => {
             const active = activeTab === item.id;
@@ -177,13 +202,13 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex items-center justify-between gap-2.5 px-3 py-2 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
                     ? 'bg-white/12 text-white'
                     : 'text-[#B5AAA0] hover:bg-white/5 hover:text-white'
                 }`}
               >
-                <span className="flex items-center gap-2.5">
+                <span className="flex items-center gap-2">
                   {item.icon}
                   <span>{item.label}</span>
                 </span>
@@ -197,7 +222,7 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
           })}
         </nav>
 
-        <div className="hidden lg:flex flex-col gap-0.5 p-2.5 border-t border-white/10 shrink-0">
+        <div className="hidden lg:flex flex-col gap-0.5 p-2 border-t border-white/10 shrink-0">
           {adminId && (
             <div className="px-3 py-1 text-[11px] text-[#A89F95] truncate">
               Signed in as <span className="text-white font-mono">{adminId}</span>
@@ -206,9 +231,9 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
           <button
             type="button"
             onClick={() => void handleExitAdmin()}
-            className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#B7D8C9] hover:bg-white/5 rounded-md cursor-pointer"
+            className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-[#B7D8C9] hover:bg-white/5 rounded-md cursor-pointer"
           >
-            <ArrowLeft className="w-4 h-4" />
+            <ArrowLeft className="w-3.5 h-3.5" />
             <span>View Live Website</span>
           </button>
           <button
@@ -217,9 +242,9 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
               logoutAdmin();
               onExitAdmin('/');
             }}
-            className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-[#A89F95] hover:text-white hover:bg-white/5 rounded-md cursor-pointer"
+            className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-[#A89F95] hover:text-white hover:bg-white/5 rounded-md cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
           </button>
         </div>
@@ -413,9 +438,24 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
                 </div>
                 {[
                   {
-                    tab: 'theme' as AdminTab,
-                    title: 'Theme, Colors, Site Background, Fonts, Navbar Logo & WhatsApp',
-                    desc: 'Customize brand colors, background image/pattern, Google Fonts, upload a navbar logo, and configure the navbar WhatsApp button.',
+                    tab: 'catalog' as AdminTab,
+                    title: 'House Menu Categories, Items & Pricing',
+                    desc: 'Add/rename/reorder editable House Menu categories (Espresso Drinks, Brew, Pastry, Cookies) and edit pricing.',
+                  },
+                  {
+                    tab: 'products' as AdminTab,
+                    title: 'Products Page (No Price · WhatsApp Enquire)',
+                    desc: 'Manage editable product UI cards with photos, descriptions, and custom WhatsApp enquiry messages on /products.',
+                  },
+                  {
+                    tab: 'popup' as AdminTab,
+                    title: 'Website Pop-Up Overlay (Modal / Slide-In / Banner)',
+                    desc: 'Configure email signups, seasonal promos, or privacy notices with live preview and display rules.',
+                  },
+                  {
+                    tab: 'footer' as AdminTab,
+                    title: 'Editable Website Footer',
+                    desc: 'Customize footer description, link columns, bottom utility links, contact visibility, and copyright notice.',
                   },
                   {
                     tab: 'events' as AdminTab,
@@ -423,34 +463,19 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
                     desc: 'Build individual event cards and full event pages with online registration forms, file attachments, PDFs, and photo galleries.',
                   },
                   {
-                    tab: 'home' as AdminTab,
-                    title: 'Homepage Hero (Video / Image / Carousel) & Parallax Chapters',
-                    desc: 'Control the primary hero video or switch to image/carousel, and customize Café, Roastery, Training, Baking, and Events chapters.',
+                    tab: 'theme' as AdminTab,
+                    title: 'Theme, Colors, Site Background, Fonts, Navbar Logo & WhatsApp',
+                    desc: 'Customize brand colors, background image/pattern, Google Fonts, upload a navbar logo, and configure the navbar WhatsApp button.',
                   },
                   {
                     tab: 'pages' as AdminTab,
-                    title: 'Multi-Page Builder & House Menu Page',
-                    desc: 'Edit /house-menu, /cafe, /roastery, /events-workshops, or create new pages with unique layouts.',
-                  },
-                  {
-                    tab: 'navigation' as AdminTab,
-                    title: 'Customizable Navigation Menu',
-                    desc: 'Add, rename, reorder, hide, or link top bar and footer navigation items.',
-                  },
-                  {
-                    tab: 'cursor' as AdminTab,
-                    title: 'Custom Cursor Pointer Studio',
-                    desc: 'Upload your own PNG/SVG pointer icon or select built-in coffee icons and test live.',
-                  },
-                  {
-                    tab: 'catalog' as AdminTab,
-                    title: 'House Menu, Roastery Beans & Academy Tuition',
-                    desc: 'Edit items and NPR pricing rendered on /house-menu, /roastery, /training-center, and /baking-academy.',
+                    title: 'Multi-Page Builder & Layouts',
+                    desc: 'Edit /house-menu, /products, /cafe, /roastery, /events-workshops, or create new pages with unique layouts.',
                   },
                   {
                     tab: 'forms' as AdminTab,
                     title: 'Email-Routed Forms & Submissions Inbox',
-                    desc: 'Route each form to any destination email address and track submissions.',
+                    desc: 'Route each form to any destination email address and track submissions (including Website Pop-Up signups).',
                   },
                 ].map((row) => (
                   <div
@@ -485,6 +510,11 @@ export function AdminDashboard({ onExitAdmin }: AdminDashboardProps) {
               }
             />
           )}
+          {activeTab === 'products' && (
+            <ProductsManager onPreviewProducts={() => void handleExitAdmin('/products')} />
+          )}
+          {activeTab === 'popup' && <PopupManager />}
+          {activeTab === 'footer' && <FooterManager />}
           {activeTab === 'theme' && <ThemeAndBrandingManager />}
           {activeTab === 'navigation' && <NavigationMenuManager />}
           {activeTab === 'cursor' && <CursorStudioManager />}

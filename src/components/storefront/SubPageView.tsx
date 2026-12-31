@@ -9,6 +9,7 @@ import {
   FileText,
   Mail,
   MapPin,
+  MessageCircle,
   Paperclip,
   Phone,
   Play,
@@ -17,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useCms } from '../../context/CmsContext';
 import { CmsPage, MediaAsset, PageBlock } from '../../types/cms';
-import { formatNpr } from '../../utils/mediaUtils';
+import { buildProductWhatsAppHref, formatNpr } from '../../utils/mediaUtils';
 import { MediaRenderer } from '../MediaRenderer';
 import { ParallaxFrame, ScrollReveal } from '../ScrollMotion';
 import { ViewOnlyPdfViewer } from '../ViewOnlyPdfViewer';
@@ -792,150 +793,25 @@ function PageBlockRenderer({
   }
 
   if (block.type === 'menu-pricing') {
-    const CATEGORY_FALLBACK: Record<string, string> = {
-      'cafe-menu': 'House Menu',
-      beans: 'Roastery Beans',
-      training: 'Barista Training',
-      baking: 'Baking Academy',
-      events: 'Events & Workshops',
-      equipment: 'Brew Gear',
-    };
-
-    const items = data.catalog
-      .filter((item) => item.available)
-      .filter((item) =>
-        !block.catalogCategory || block.catalogCategory === 'all'
-          ? true
-          : item.category === block.catalogCategory
-      )
-      .sort((a, b) => a.order - b.order);
-
     return (
-      <section className={panelCls} style={panelStyle}>
-        <ScrollReveal>
-          <div className="max-w-2xl mb-10">
-            {block.eyebrow && (
-              <p
-                className="text-xs font-medium tracking-[0.14em] mb-3"
-                style={{ color: accentColor }}
-              >
-                {block.eyebrow}
-              </p>
-            )}
-            <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
-              {block.heading}
-            </h2>
-            {block.body && (
-              <p className="mt-4 text-sm lg:text-base leading-relaxed" style={{ color: mutedColor }}>
-                {block.body}
-              </p>
-            )}
-          </div>
+      <SubPageMenuPricingBlock
+        block={block}
+        panelCls={panelCls}
+        panelStyle={panelStyle}
+        isDark={isDark}
+      />
+    );
+  }
 
-          {items.length === 0 ? (
-            <p className="text-sm" style={{ color: mutedColor }}>
-              No items listed in this category yet.
-            </p>
-          ) : (
-            <div>
-              <div
-                className="grid grid-cols-[minmax(0,1fr)_auto_auto] md:grid-cols-12 gap-x-3 sm:gap-x-6 pb-3 text-[10px] sm:text-[11px] font-medium tracking-[0.12em] uppercase"
-                style={{ color: mutedColor }}
-              >
-                <div className="md:col-span-5">Item</div>
-                <div className="md:col-span-4 text-right md:text-left">Category</div>
-                <div className="md:col-span-3 text-right">Price</div>
-              </div>
-
-              <div
-                className={`divide-y ${
-                  isDark
-                    ? 'divide-white/12 border-t border-b border-white/12'
-                    : 'divide-black/10 border-t border-b border-black/10'
-                }`}
-              >
-                {items.map((item) => {
-                  const categoryLabel =
-                    item.subcategory?.trim() || CATEGORY_FALLBACK[item.category] || '';
-                  const unitLabel = item.unitLabel?.trim();
-                  const desc = item.description?.trim();
-                  const notes = item.notes?.trim();
-
-                  return (
-                    <div key={item.id} className="py-3.5 sm:py-5">
-                      {/* Strictly single-line primary row on mobile & desktop: Title | Category | Price */}
-                      <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] md:grid-cols-12 gap-x-3 sm:gap-x-6 items-baseline">
-                        <h3 className="min-w-0 md:col-span-5 font-editorial text-[15px] sm:text-lg lg:text-[1.25rem] font-medium leading-snug truncate">
-                          {item.name}
-                        </h3>
-
-                        <div
-                          className="md:col-span-4 text-[11px] sm:text-xs lg:text-[13px] tracking-wide truncate max-w-[100px] sm:max-w-[180px] md:max-w-none text-right md:text-left"
-                          style={{ color: mutedColor }}
-                        >
-                          {categoryLabel}
-                        </div>
-
-                        <div className="md:col-span-3 text-right shrink-0 flex items-baseline justify-end gap-x-1">
-                          <span className="font-mono text-xs sm:text-base font-medium tabular-nums whitespace-nowrap">
-                            {formatNpr(item.priceNpr)}
-                          </span>
-                          {unitLabel && (
-                            <span
-                              className="hidden sm:inline text-[11px] whitespace-nowrap"
-                              style={{ color: mutedColor }}
-                            >
-                              / {unitLabel}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Optional small description, unit (mobile), & tasting notes cleanly underneath the title */}
-                      {(desc || notes || unitLabel) && (
-                        <div
-                          className={
-                            !desc && !notes
-                              ? 'sm:hidden mt-0.5'
-                              : 'mt-1 md:grid md:grid-cols-12 md:gap-x-6'
-                          }
-                        >
-                          <div className="md:col-span-9">
-                            {unitLabel && (
-                              <p
-                                className="sm:hidden text-[11px] leading-snug"
-                                style={{ color: mutedColor }}
-                              >
-                                {unitLabel}
-                              </p>
-                            )}
-                            {desc && (
-                              <p
-                                className="text-[11px] sm:text-xs leading-relaxed"
-                                style={{ color: mutedColor }}
-                              >
-                                {desc}
-                              </p>
-                            )}
-                            {notes && (
-                              <p
-                                className="text-[11px] mt-0.5 font-medium"
-                                style={{ color: accentColor }}
-                              >
-                                {notes}
-                              </p>
-                            )}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </ScrollReveal>
-      </section>
+  if (block.type === 'products-grid') {
+    return (
+      <SubPageProductsGridBlock
+        block={block}
+        panelCls={panelCls}
+        panelStyle={panelStyle}
+        innerRadius={innerRadius}
+        isDark={isDark}
+      />
     );
   }
 
@@ -988,6 +864,501 @@ function PageBlockRenderer({
   }
 
   return null;
+}
+
+function SubPageMenuPricingBlock({
+  block,
+  panelCls,
+  panelStyle,
+  isDark,
+}: {
+  block: PageBlock;
+  panelCls: string;
+  panelStyle: React.CSSProperties;
+  isDark: boolean;
+}) {
+  const { data } = useCms();
+  const { theme } = data.settings;
+  const accentColor = isDark ? '#B7D8C9' : theme.accentColor;
+  const mutedColor = isDark ? 'rgba(255,255,255,0.72)' : theme.mutedTextColor;
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+
+  const CATEGORY_FALLBACK: Record<string, string> = {
+    'cafe-menu': 'House Menu',
+    beans: 'Roastery Beans',
+    training: 'Barista Training',
+    baking: 'Baking Academy',
+    events: 'Events & Workshops',
+    equipment: 'Brew Gear',
+  };
+
+  const items = useMemo(
+    () =>
+      data.catalog
+        .filter((item) => item.available)
+        .filter((item) =>
+          !block.catalogCategory || block.catalogCategory === 'all'
+            ? true
+            : item.category === block.catalogCategory
+        )
+        .sort((a, b) => a.order - b.order),
+    [data.catalog, block.catalogCategory]
+  );
+
+  // Build ordered category groups using editable menuCategories for House Menu
+  const groupedSections = useMemo(() => {
+    const map = new Map<string, typeof items>();
+    for (const item of items) {
+      const label =
+        item.subcategory?.trim() || CATEGORY_FALLBACK[item.category] || 'Other';
+      const bucket = map.get(label) || [];
+      bucket.push(item);
+      map.set(label, bucket);
+    }
+
+    const orderedKeys: string[] = [];
+    if (block.catalogCategory === 'cafe-menu' || block.catalogCategory === 'all') {
+      for (const configured of data.menuCategories || []) {
+        const matchKey = Array.from(map.keys()).find(
+          (k) => k.toLowerCase() === configured.toLowerCase()
+        );
+        if (matchKey && !orderedKeys.includes(matchKey)) {
+          orderedKeys.push(matchKey);
+        }
+      }
+    }
+    for (const key of map.keys()) {
+      if (!orderedKeys.includes(key)) {
+        orderedKeys.push(key);
+      }
+    }
+
+    return orderedKeys.map((category) => ({
+      category,
+      items: map.get(category) || [],
+    }));
+  }, [items, block.catalogCategory, data.menuCategories]);
+
+  useEffect(() => {
+    if (
+      selectedCategory !== 'all' &&
+      !groupedSections.some((g) => g.category === selectedCategory)
+    ) {
+      setSelectedCategory('all');
+    }
+  }, [groupedSections, selectedCategory]);
+
+  const visibleGroups =
+    selectedCategory === 'all'
+      ? groupedSections
+      : groupedSections.filter((g) => g.category === selectedCategory);
+
+  const showCategoryGrouping =
+    block.catalogCategory === 'cafe-menu' || groupedSections.length > 1;
+
+  return (
+    <section className={panelCls} style={panelStyle}>
+      <ScrollReveal>
+        <div className="max-w-2xl mb-8">
+          {block.eyebrow && (
+            <p
+              className="text-xs font-medium tracking-[0.14em] mb-3"
+              style={{ color: accentColor }}
+            >
+              {block.eyebrow}
+            </p>
+          )}
+          <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
+            {block.heading}
+          </h2>
+          {block.body && (
+            <p className="mt-4 text-sm lg:text-base leading-relaxed" style={{ color: mutedColor }}>
+              {block.body}
+            </p>
+          )}
+        </div>
+
+        {/* Clean editorial category filter tabs */}
+        {showCategoryGrouping && groupedSections.length > 1 && (
+          <div
+            role="tablist"
+            aria-label="Menu categories"
+            className={`flex items-center gap-x-6 gap-y-2 flex-wrap pb-4 mb-8 border-b ${
+              isDark ? 'border-white/15' : 'border-black/10'
+            }`}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedCategory === 'all'}
+              onClick={() => setSelectedCategory('all')}
+              className="pb-1 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+              style={{
+                color:
+                  selectedCategory === 'all'
+                    ? isDark
+                      ? '#FFFFFF'
+                      : theme.textColor
+                    : mutedColor,
+                borderBottom:
+                  selectedCategory === 'all'
+                    ? `2px solid ${accentColor}`
+                    : '2px solid transparent',
+              }}
+            >
+              All ({items.length})
+            </button>
+            {groupedSections.map((group) => {
+              const active = selectedCategory === group.category;
+              return (
+                <button
+                  key={group.category}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedCategory(group.category)}
+                  className="pb-1 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  style={{
+                    color: active ? (isDark ? '#FFFFFF' : theme.textColor) : mutedColor,
+                    borderBottom: active
+                      ? `2px solid ${accentColor}`
+                      : '2px solid transparent',
+                  }}
+                >
+                  {group.category}{' '}
+                  <span className="font-mono text-[11px] opacity-65 tabular-nums">
+                    {group.items.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {items.length === 0 ? (
+          <p className="text-sm" style={{ color: mutedColor }}>
+            No items listed in this category yet.
+          </p>
+        ) : (
+          <div className="space-y-12">
+            {visibleGroups.map((group, groupIdx) => (
+              <div key={group.category}>
+                {showCategoryGrouping && (
+                  <div className="flex items-baseline justify-between gap-4 mb-4">
+                    <div className="flex items-baseline gap-3">
+                      <span
+                        className="font-mono text-xs tabular-nums"
+                        style={{ color: accentColor }}
+                      >
+                        {String(groupIdx + 1).padStart(2, '0')}
+                      </span>
+                      <h3 className="font-editorial text-2xl sm:text-3xl font-medium">
+                        {group.category}
+                      </h3>
+                    </div>
+                    <span
+                      className="font-mono text-[11px] tabular-nums"
+                      style={{ color: mutedColor }}
+                    >
+                      {group.items.length} {group.items.length === 1 ? 'item' : 'items'}
+                    </span>
+                  </div>
+                )}
+
+                <div
+                  className="grid grid-cols-[minmax(0,1fr)_auto_auto] md:grid-cols-12 gap-x-3 sm:gap-x-6 pb-2.5 text-[10px] sm:text-[11px] font-medium tracking-[0.12em] uppercase"
+                  style={{ color: mutedColor }}
+                >
+                  <div className="md:col-span-5">Item</div>
+                  <div className="md:col-span-4 text-right md:text-left">Category</div>
+                  <div className="md:col-span-3 text-right">Price</div>
+                </div>
+
+                <div
+                  className={`divide-y ${
+                    isDark
+                      ? 'divide-white/12 border-t border-b border-white/12'
+                      : 'divide-black/10 border-t border-b border-black/10'
+                  }`}
+                >
+                  {group.items.map((item) => {
+                    const categoryLabel =
+                      item.subcategory?.trim() || CATEGORY_FALLBACK[item.category] || '';
+                    const unitLabel = item.unitLabel?.trim();
+                    const desc = item.description?.trim();
+                    const notes = item.notes?.trim();
+
+                    return (
+                      <div key={item.id} className="py-3.5 sm:py-5">
+                        {/* Strictly single-line primary row on mobile & desktop: Title | Category | Price */}
+                        <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] md:grid-cols-12 gap-x-3 sm:gap-x-6 items-baseline">
+                          <h4 className="min-w-0 md:col-span-5 font-editorial text-[15px] sm:text-lg lg:text-[1.25rem] font-medium leading-snug truncate">
+                            {item.name}
+                          </h4>
+
+                          <div
+                            className="md:col-span-4 text-[11px] sm:text-xs lg:text-[13px] tracking-wide truncate max-w-[100px] sm:max-w-[180px] md:max-w-none text-right md:text-left"
+                            style={{ color: mutedColor }}
+                          >
+                            {categoryLabel}
+                          </div>
+
+                          <div className="md:col-span-3 text-right shrink-0 flex items-baseline justify-end gap-x-1">
+                            <span className="font-mono text-xs sm:text-base font-medium tabular-nums whitespace-nowrap">
+                              {formatNpr(item.priceNpr)}
+                            </span>
+                            {unitLabel && (
+                              <span
+                                className="hidden sm:inline text-[11px] whitespace-nowrap"
+                                style={{ color: mutedColor }}
+                              >
+                                / {unitLabel}
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Optional small description, unit (mobile), & tasting notes cleanly underneath the title */}
+                        {(desc || notes || unitLabel) && (
+                          <div
+                            className={
+                              !desc && !notes
+                                ? 'sm:hidden mt-0.5'
+                                : 'mt-1 md:grid md:grid-cols-12 md:gap-x-6'
+                            }
+                          >
+                            <div className="md:col-span-9">
+                              {unitLabel && (
+                                <p
+                                  className="sm:hidden text-[11px] leading-snug"
+                                  style={{ color: mutedColor }}
+                                >
+                                  {unitLabel}
+                                </p>
+                              )}
+                              {desc && (
+                                <p
+                                  className="text-[11px] sm:text-xs leading-relaxed"
+                                  style={{ color: mutedColor }}
+                                >
+                                  {desc}
+                                </p>
+                              )}
+                              {notes && (
+                                <p
+                                  className="text-[11px] mt-0.5 font-medium"
+                                  style={{ color: accentColor }}
+                                >
+                                  {notes}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </ScrollReveal>
+    </section>
+  );
+}
+
+function SubPageProductsGridBlock({
+  block,
+  panelCls,
+  panelStyle,
+  innerRadius,
+  isDark,
+}: {
+  block: PageBlock;
+  panelCls: string;
+  panelStyle: React.CSSProperties;
+  innerRadius: string;
+  isDark: boolean;
+}) {
+  const { data } = useCms();
+  const { theme, whatsapp } = data.settings;
+  const accentColor = isDark ? '#B7D8C9' : theme.accentColor;
+  const mutedColor = isDark ? 'rgba(255,255,255,0.72)' : theme.mutedTextColor;
+  const [selectedCategory, setSelectedCategory] = useState<string>('all');
+
+  const products = useMemo(
+    () =>
+      (data.products || [])
+        .filter((p) => p.published)
+        .sort((a, b) => a.order - b.order),
+    [data.products]
+  );
+
+  const categories = useMemo(() => {
+    const set = new Set<string>();
+    for (const p of products) {
+      if (p.category?.trim()) set.add(p.category.trim());
+    }
+    return Array.from(set);
+  }, [products]);
+
+  const filteredProducts =
+    selectedCategory === 'all'
+      ? products
+      : products.filter((p) => (p.category?.trim() || '') === selectedCategory);
+
+  return (
+    <section className={panelCls} style={panelStyle}>
+      <ScrollReveal>
+        <div className="max-w-2xl mb-8">
+          {block.eyebrow && (
+            <p
+              className="text-xs font-medium tracking-[0.14em] mb-3"
+              style={{ color: accentColor }}
+            >
+              {block.eyebrow}
+            </p>
+          )}
+          <h2 className="font-editorial text-3xl lg:text-5xl font-medium leading-[1.06]">
+            {block.heading}
+          </h2>
+          {block.body && (
+            <p className="mt-4 text-sm lg:text-base leading-relaxed" style={{ color: mutedColor }}>
+              {block.body}
+            </p>
+          )}
+        </div>
+
+        {categories.length > 1 && (
+          <div
+            role="tablist"
+            aria-label="Product categories"
+            className={`flex items-center gap-x-6 gap-y-2 flex-wrap pb-4 mb-10 border-b ${
+              isDark ? 'border-white/15' : 'border-black/10'
+            }`}
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={selectedCategory === 'all'}
+              onClick={() => setSelectedCategory('all')}
+              className="pb-1 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+              style={{
+                color:
+                  selectedCategory === 'all'
+                    ? isDark
+                      ? '#FFFFFF'
+                      : theme.textColor
+                    : mutedColor,
+                borderBottom:
+                  selectedCategory === 'all'
+                    ? `2px solid ${accentColor}`
+                    : '2px solid transparent',
+              }}
+            >
+              All ({products.length})
+            </button>
+            {categories.map((cat) => {
+              const active = selectedCategory === cat;
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => setSelectedCategory(cat)}
+                  className="pb-1 text-xs sm:text-sm font-medium transition-colors cursor-pointer whitespace-nowrap"
+                  style={{
+                    color: active ? (isDark ? '#FFFFFF' : theme.textColor) : mutedColor,
+                    borderBottom: active
+                      ? `2px solid ${accentColor}`
+                      : '2px solid transparent',
+                  }}
+                >
+                  {cat}
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {filteredProducts.length === 0 ? (
+          <p className="text-sm" style={{ color: mutedColor }}>
+            No products published yet. Add products from Admin CMS → Products.
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 lg:gap-8">
+            {filteredProducts.map((product) => {
+              const waHref = buildProductWhatsAppHref(
+                product.name,
+                product.whatsappMessage,
+                whatsapp,
+                product.whatsappPhoneOverride
+              );
+              return (
+                <article
+                  key={product.id}
+                  className={`group flex flex-col overflow-hidden border transition-all duration-300 hover:-translate-y-0.5 hover:shadow-md ${
+                    isDark
+                      ? 'border-white/12 bg-white/[0.04]'
+                      : 'border-black/8 bg-white/80'
+                  }`}
+                  style={{ borderRadius: innerRadius }}
+                >
+                  <div className="aspect-[4/3] overflow-hidden bg-black/5">
+                    <MediaRenderer
+                      src={product.imageUrl}
+                      alt={product.name}
+                      mediaType="image"
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.03]"
+                    />
+                  </div>
+
+                  <div className="p-5 sm:p-6 flex flex-col flex-1">
+                    {product.category?.trim() && (
+                      <p
+                        className="text-[11px] font-medium uppercase tracking-[0.14em] mb-1.5"
+                        style={{ color: accentColor }}
+                      >
+                        {product.category}
+                      </p>
+                    )}
+
+                    <h3 className="font-editorial text-xl font-medium leading-snug">
+                      {product.name}
+                    </h3>
+
+                    {product.description?.trim() && (
+                      <p
+                        className="mt-2.5 text-sm leading-relaxed flex-1"
+                        style={{ color: mutedColor }}
+                      >
+                        {product.description}
+                      </p>
+                    )}
+
+                    <div className="mt-5 pt-4 border-t border-black/8">
+                      <a
+                        href={waHref}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-semibold text-white rounded-full transition-opacity hover:opacity-90"
+                        style={{ backgroundColor: '#128C7E' }}
+                      >
+                        <MessageCircle className="w-4 h-4 shrink-0" />
+                        <span>{product.whatsappButtonLabel?.trim() || 'Enquire on WhatsApp'}</span>
+                      </a>
+                    </div>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </ScrollReveal>
+    </section>
+  );
 }
 
 function SubPagePdfViewerBlock({

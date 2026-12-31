@@ -6,8 +6,10 @@ import { HomePage } from './components/storefront/HomePage';
 import { SubPageView } from './components/storefront/SubPageView';
 import { EventDetailView } from './components/storefront/EventDetailView';
 import { StorefrontFooter } from './components/storefront/StorefrontFooter';
+import { SitePopupOverlay } from './components/storefront/SitePopupOverlay';
 import { AdminPage } from './components/admin/AdminPage';
 import { useResolvedMediaUrl } from './utils/mediaStore';
+import { DEFAULT_CMS_DATA } from './data/defaultCmsData';
 
 function readRouteFromLocation(): string {
   const pathname = window.location.pathname.replace(/\/+$/, '') || '/';
@@ -94,10 +96,15 @@ function CoffeeOClockApp() {
       ) || null
     : null;
 
+  const fallbackProductsPage =
+    cleanPath === '/products'
+      ? DEFAULT_CMS_DATA.pages.find((p) => p.slug === '/products') || null
+      : null;
+
   const matchedPage =
     cleanPath === '/' || matchedEvent
       ? null
-      : data.pages.find((p) => p.slug === cleanPath && p.published) || null;
+      : data.pages.find((p) => p.slug === cleanPath && p.published) || fallbackProductsPage;
 
   const patternClass =
     theme.backgroundPattern === 'dots'
@@ -175,6 +182,7 @@ function CoffeeOClockApp() {
         </main>
 
         <StorefrontFooter onNavigate={navigateTo} onOpenAdmin={() => navigateTo('/admin')} />
+        <SitePopupOverlay currentPath={cleanPath} onNavigate={navigateTo} />
       </div>
     </div>
   );

@@ -78,6 +78,54 @@ export interface NavMenuItem {
   order: number;
 }
 
+export type PopupStyle = 'modal' | 'slide-in' | 'banner';
+export type PopupPurpose = 'promo' | 'signup' | 'privacy';
+export type PopupPosition = 'center' | 'bottom-right' | 'bottom-left' | 'top' | 'bottom';
+export type PopupFrequency = 'once-per-session' | 'once-per-visitor' | 'always';
+
+export interface SitePopupConfig {
+  enabled: boolean;
+  style: PopupStyle;
+  purpose: PopupPurpose;
+  position: PopupPosition;
+  eyebrow: string;
+  headline: string;
+  body: string;
+  imageUrl?: string;
+  ctaLabel: string;
+  ctaTarget: string;
+  ctaOpenInNewTab?: boolean;
+  dismissLabel: string;
+  signupPlaceholder?: string;
+  signupSuccessMessage?: string;
+  delaySeconds: number;
+  frequency: PopupFrequency;
+  targetPages: 'all' | 'home-only' | 'custom';
+  customSlugs?: string;
+}
+
+export interface FooterLinkItem {
+  id: string;
+  label: string;
+  target: string;
+  openInNewTab?: boolean;
+}
+
+export interface FooterSettings {
+  brandDescription: string;
+  exploreHeading: string;
+  useMainNavInExplore: boolean;
+  exploreLinks: FooterLinkItem[];
+  secondaryHeading: string;
+  secondaryLinks: FooterLinkItem[];
+  contactHeading: string;
+  showContactInfo: boolean;
+  showSocialLinks: boolean;
+  copyrightText: string;
+  bottomLinks: FooterLinkItem[];
+  showAdminLink: boolean;
+}
+
 export interface SiteSettings {
   brandName: string;
   tagline: string;
@@ -97,6 +145,8 @@ export interface SiteSettings {
   faviconUrl?: string;
   whatsapp: WhatsAppConfig;
   theme: ThemeSettings;
+  popup: SitePopupConfig;
+  footer: FooterSettings;
 }
 
 export interface HeroSlide {
@@ -164,6 +214,7 @@ export type PageBlockType =
   | 'text-media'
   | 'editorial-prose'
   | 'menu-pricing'
+  | 'products-grid'
   | 'events-grid'
   | 'carousel'
   | 'media-gallery'
@@ -353,6 +404,19 @@ export interface FormSubmission {
   attachments?: FormSubmissionAttachment[];
 }
 
+export interface ProductItem {
+  id: string;
+  name: string;
+  category: string;
+  description: string;
+  imageUrl: string;
+  whatsappButtonLabel: string;
+  whatsappMessage: string;
+  whatsappPhoneOverride?: string;
+  published: boolean;
+  order: number;
+}
+
 export interface CmsData {
   version: number;
   updatedAt: string;
@@ -362,7 +426,9 @@ export interface CmsData {
   homePillars: HomePillarSection[];
   pages: CmsPage[];
   events: WorkshopEvent[];
+  menuCategories: string[];
   catalog: CatalogItem[];
+  products: ProductItem[];
   media: MediaAsset[];
   forms: FormDefinition[];
   submissions: FormSubmission[];

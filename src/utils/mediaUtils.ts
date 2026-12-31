@@ -72,7 +72,8 @@ export function createId(prefix: string): string {
 
 export function buildWhatsAppHref(config: WhatsAppConfig): string {
   if (config.customUrl && config.customUrl.trim()) {
-    return config.customUrl.trim();
+    const trimmed = config.customUrl.trim();
+    if (/^https?:\/\//i.test(trimmed)) return trimmed;
   }
   const digits = (config.phoneNumber || '').replace(/[^\d]/g, '');
   const base = digits ? `https://wa.me/${digits}` : 'https://wa.me/';
@@ -80,6 +81,41 @@ export function buildWhatsAppHref(config: WhatsAppConfig): string {
     return `${base}?text=${encodeURIComponent(config.prefilledMessage.trim())}`;
   }
   return base;
+}
+
+export function buildProductWhatsAppHref(
+  productName: string,
+  customMessage: string | undefined,
+  fallbackConfig: WhatsAppConfig,
+  phoneOverride?: string
+): string {
+  const rawPhone = (phoneOverride || '').trim() || fallbackConfig.phoneNumber || '';
+  const digits = rawPhone.replace(/[^\d]/g, '');
+  const base = digits ? `https://wa.me/${digits}` : 'https://wa.me/';
+  const message =
+    (customMessage || '').trim() ||
+    `Hello! I would like to enquire about "${productName}".`;
+  return `${base}?text=${encodeURIComponent(message)}`;
+}
+
+export function sanitizeNavigationHref(raw: string): string | null {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/')) return trimmed;
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol === 'https:' ||
+      parsed.protocol === 'http:' ||
+      parsed.protocol === 'mailto:' ||
+      parsed.protocol === 'tel:'
+    ) {
+      return trimmed;
+    }
+  } catch {
+    return null;
+  }
+  return null;
 }
 
 /**

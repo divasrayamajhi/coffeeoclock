@@ -41,6 +41,7 @@ const BLOCK_TYPE_LABELS: Record<PageBlockType, string> = {
   'text-media': 'Text & Media Spread',
   'editorial-prose': 'Editorial Essay & Quote',
   'menu-pricing': 'Menu / Pricing Sheet',
+  'products-grid': 'Products Cards Grid (No Price · WhatsApp)',
   'events-grid': 'Individual Events & Workshops Grid',
   carousel: 'Photo & Video Carousel',
   'media-gallery': 'Media Gallery',
@@ -121,6 +122,8 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
       heading:
         type === 'menu-pricing'
           ? 'Menu & Pricing'
+          : type === 'products-grid'
+          ? 'Our Products'
           : type === 'events-grid'
           ? 'Individual Events & Workshops'
           : type === 'media-gallery'
@@ -136,10 +139,13 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
         type === 'text-media' ||
         type === 'editorial-prose' ||
         type === 'menu-pricing' ||
+        type === 'products-grid' ||
         type === 'events-grid' ||
         type === 'pdf-viewer'
           ? type === 'pdf-viewer'
             ? 'Browse the document directly on this page (view-only).'
+            : type === 'products-grid'
+            ? 'Browse our curated offerings and enquire directly on WhatsApp.'
             : 'Add descriptive prose for this section.'
           : undefined,
       mediaType: type === 'text-media' ? 'image' : undefined,
@@ -554,6 +560,7 @@ export function PagesManager({ onPreviewPage }: PagesManagerProps) {
                     {(block.type === 'text-media' ||
                       block.type === 'editorial-prose' ||
                       block.type === 'menu-pricing' ||
+                      block.type === 'products-grid' ||
                       block.type === 'events-grid' ||
                       block.type === 'pdf-viewer') && (
                       <div className="md:col-span-2">
