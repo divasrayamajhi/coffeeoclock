@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   Check,
@@ -64,6 +64,14 @@ export function CmsFormEmbed({
     payload: Record<string, string>;
     attachments: FormSubmissionAttachment[];
   } | null>(null);
+
+  useEffect(() => {
+    if (!customForm && formId) {
+      setSelectedId(formId);
+      setReceipt(null);
+      setFormError(null);
+    }
+  }, [customForm, formId]);
 
   const form = customForm || activeForms.find((f) => f.id === selectedId) || initialForm;
   if (!form || !form.active) return null;

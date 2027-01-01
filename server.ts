@@ -42,7 +42,6 @@ const ATTACHMENTS_DIR = path.resolve(DATA_DIR, 'attachments');
 const CMS_FILE = path.resolve(DATA_DIR, 'cms.json');
 const SUBMISSIONS_FILE = path.resolve(DATA_DIR, 'submissions.json');
 const ADMIN_CRED_FILE = path.resolve(DATA_DIR, 'admin-auth.json');
-const SIGNING_SECRET_FILE = path.resolve(DATA_DIR, 'signing-secret.key');
 
 const TOKEN_TTL_SECONDS = 60 * 60 * 12; // 12 hours
 const MAX_MEDIA_BYTES = 25 * 1024 * 1024; // 25 MB
@@ -284,20 +283,20 @@ async function sendSubmissionViaSmtp(params: {
     }
   }
 
-  try {
-    const transporter = nodemailer.createTransport({
-      host: cfg.host,
-      port: cfg.port,
-      secure: cfg.secure,
-      auth: {
-        user: cfg.user,
-        pass: cfg.pass,
-      },
-      connectionTimeout: 10000,
-      greetingTimeout: 10000,
-      socketTimeout: 15000,
-    });
+  const transporter = nodemailer.createTransport({
+    host: cfg.host,
+    port: cfg.port,
+    secure: cfg.secure,
+    auth: {
+      user: cfg.user,
+      pass: cfg.pass,
+    },
+    connectionTimeout: 10000,
+    greetingTimeout: 10000,
+    socketTimeout: 15000,
+  });
 
+  try {
     await transporter.sendMail({
       from: `"${cfg.fromName}" <${cfg.user}>`,
       to: toAddress,
@@ -327,11 +326,23 @@ async function sendSubmissionViaSmtp(params: {
         140
       )}).`,
     };
+  } finally {
+    transporter.close();
+  }
+}
+
+function pruneExpiredBuckets(map: Map<string, { count: number; resetAt: number }>, now: number) {
+  if (map.size < 500) return;
+  for (const [key, value] of map.entries()) {
+    if (now > value.resetAt) {
+      map.delete(key);
+    }
   }
 }
 
 function checkSubmissionThrottle(ip: string): { allowed: boolean; retryAfterSec?: number } {
   const now = Date.now();
+  pruneExpiredBuckets(submissionAttempts, now);
   const entry = submissionAttempts.get(ip);
   if (!entry || now > entry.resetAt) {
     submissionAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
@@ -353,25 +364,10 @@ function ensureDataDirs() {
 function getAuthSecret(): string {
   const configured = process.env.AUTH_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
-  if (cachedAuthSecret) return cachedAuthSecret;
-
-  ensureDataDirs();
-  try {
-    if (fs.existsSync(SIGNING_SECRET_FILE)) {
-      const existing = fs.readFileSync(SIGNING_SECRET_FILE, 'utf8').trim();
-      if (existing.length >= 32) {
-        cachedAuthSecret = existing;
-        return existing;
-      }
-    }
-    const generated = crypto.randomBytes(32).toString('hex');
-    fs.writeFileSync(SIGNING_SECRET_FILE, generated, { encoding: 'utf8', mode: 0o600 });
-    cachedAuthSecret = generated;
-    return generated;
-  } catch {
+  if (!cachedAuthSecret) {
     cachedAuthSecret = crypto.randomBytes(32).toString('hex');
-    return cachedAuthSecret;
   }
+  return cachedAuthSecret;
 }
 
 function hasEnvCredentials(): boolean {
@@ -390,7 +386,10 @@ function readJsonFile<T>(filePath: string): T | null {
 
 function writeJsonFile(filePath: string, data: unknown) {
   ensureDataDirs();
-  fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
+  const serialized = JSON.stringify(data, null, 2);
+  const tmpPath = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  fs.writeFileSync(tmpPath, serialized, { encoding: 'utf8', mode: 0o600 });
+  fs.renameSync(tmpPath, filePath);
 }
 
 function timingSafeEqualStrings(a: string, b: string): boolean {
@@ -466,6 +465,7 @@ function requireAdmin(req: Request, res: Response, next: NextFunction) {
 
 function checkLoginThrottle(ip: string): { allowed: boolean; retryAfterSec?: number } {
   const now = Date.now();
+  pruneExpiredBuckets(loginAttempts, now);
   const entry = loginAttempts.get(ip);
   if (!entry || now > entry.resetAt) {
     loginAttempts.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
@@ -480,6 +480,7 @@ function checkLoginThrottle(ip: string): { allowed: boolean; retryAfterSec?: num
 
 function checkAttachmentThrottle(ip: string): { allowed: boolean; retryAfterSec?: number } {
   const now = Date.now();
+  pruneExpiredBuckets(attachmentUploads, now);
   const entry = attachmentUploads.get(ip);
   if (!entry || now > entry.resetAt) {
     attachmentUploads.set(ip, { count: 1, resetAt: now + 15 * 60 * 1000 });
@@ -583,11 +584,18 @@ function mimeFromExtension(key: string): string {
 async function startServer() {
   ensureDataDirs();
   const app = express();
+  app.disable('x-powered-by');
   app.set('trust proxy', 1);
 
-  // Baseline security & strict anti-cache headers on API responses
-  app.use('/api', (req, res, next) => {
+  // Baseline security headers for all routes (safe inside iframes)
+  app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
+  // Strict anti-cache headers & optional CORS on API responses
+  app.use('/api', (req, res, next) => {
     res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     res.setHeader('Pragma', 'no-cache');
     res.setHeader('Expires', '0');
@@ -938,7 +946,11 @@ async function startServer() {
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
-    res.sendFile(targetPath);
+    res.sendFile(targetPath, (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).json({ error: 'Attachment file could not be read.' });
+      }
+    });
   });
 
   // 9c. Public Visitor Form Submission (persists to Inbox + dispatches via SMTP when enabled)
@@ -1046,16 +1058,16 @@ async function startServer() {
     const requestedTo =
       typeof req.body?.toEmail === 'string' ? req.body.toEmail.trim() : cfg.user;
     const to = EMAIL_SIMPLE_REGEX.test(requestedTo) ? requestedTo : cfg.user;
+    const transporter = nodemailer.createTransport({
+      host: cfg.host,
+      port: cfg.port,
+      secure: cfg.secure,
+      auth: { user: cfg.user, pass: cfg.pass },
+      connectionTimeout: 10000,
+      greetingTimeout: 10000,
+      socketTimeout: 15000,
+    });
     try {
-      const transporter = nodemailer.createTransport({
-        host: cfg.host,
-        port: cfg.port,
-        secure: cfg.secure,
-        auth: { user: cfg.user, pass: cfg.pass },
-        connectionTimeout: 10000,
-        greetingTimeout: 10000,
-        socketTimeout: 15000,
-      });
       await transporter.verify();
       await transporter.sendMail({
         from: `"${cfg.fromName}" <${cfg.user}>`,
@@ -1073,6 +1085,8 @@ async function startServer() {
         ok: false,
         error: `SMTP test failed (${cfg.host}:${cfg.port}): ${msg}`,
       });
+    } finally {
+      transporter.close();
     }
   });
 
@@ -1193,7 +1207,11 @@ async function startServer() {
     if (mime === 'image/svg+xml' || mime === 'application/octet-stream') {
       res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
     }
-    res.sendFile(targetPath);
+    res.sendFile(targetPath, (err) => {
+      if (err && !res.headersSent) {
+        res.status(404).end();
+      }
+    });
   });
 
   app.delete('/api/media/:key', requireAdmin, (req, res) => {
@@ -1214,6 +1232,37 @@ async function startServer() {
     res.status(404).json({ error: 'API endpoint not found.' });
   });
 
+  // Convert API body-parser, payload-size, and unexpected server errors into clean JSON (never leak HTML stack traces)
+  app.use(
+    '/api',
+    (
+      err: Error & { type?: string; status?: number; statusCode?: number; code?: string },
+      _req: Request,
+      res: Response,
+      _next: NextFunction
+    ) => {
+      if (err?.type === 'entity.too.large' || err?.status === 413) {
+        res.status(413).json({ error: 'Uploaded file or payload exceeds the maximum allowed size.' });
+        return;
+      }
+      if (err?.type === 'entity.parse.failed' || err?.status === 400) {
+        res.status(400).json({ error: 'Malformed request body.' });
+        return;
+      }
+      if (err?.code === 'EACCES' || err?.code === 'EROFS' || err?.code === 'ENOSPC') {
+        console.error('[API Storage Error]', err.code, err.message);
+        res.status(500).json({
+          error: 'Server could not write to DATA_DIR. Check folder write permissions and disk space.',
+        });
+        return;
+      }
+      console.error('[API Error]', err?.message || err);
+      if (!res.headersSent) {
+        res.status(err?.statusCode || 500).json({ error: 'Internal server error.' });
+      }
+    }
+  );
+
   // Frontend serving: Vite middleware in dev, static dist/ in production
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
@@ -1224,21 +1273,65 @@ async function startServer() {
     app.use(vite.middlewares);
   } else {
     const distDir = path.resolve(APP_ROOT, 'dist');
-    app.use(express.static(distDir));
-    app.get('*', (_req, res) => {
-      res.sendFile(path.resolve(distDir, 'index.html'));
+    const indexHtmlPath = path.resolve(distDir, 'index.html');
+    const assetsDir = path.resolve(distDir, 'assets');
+
+    // Long-term immutable cache for Vite content-hashed JS/CSS/worker assets
+    if (fs.existsSync(assetsDir)) {
+      app.use('/assets', express.static(assetsDir, { maxAge: '1y', immutable: true }));
+    }
+
+    // Serve remaining built static files (images, icons, etc.) with sensible revalidation
+    app.use(
+      express.static(distDir, {
+        index: false,
+        maxAge: '1h',
+      })
+    );
+
+    const STATIC_EXT_REGEX =
+      /\.(?:js|mjs|cjs|css|map|png|jpe?g|webp|gif|avif|svg|ico|woff2?|ttf|otf|eot|mp4|webm|mov|m4v|ogv|pdf|json|xml|txt)$/i;
+
+    app.get('*', (req, res) => {
+      if (STATIC_EXT_REGEX.test(req.path)) {
+        res.status(404).end();
+        return;
+      }
+      if (!fs.existsSync(indexHtmlPath)) {
+        res
+          .status(503)
+          .type('text/plain')
+          .send('Frontend build missing (dist/index.html). Run "npm run build" and upload dist/.');
+        return;
+      }
+      res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
+      res.sendFile(indexHtmlPath, (err) => {
+        if (err && !res.headersSent) {
+          res.status(500).end();
+        }
+      });
     });
   }
 
-  if (typeof LISTEN_TARGET === 'number') {
-    app.listen(LISTEN_TARGET, '0.0.0.0', () => {
+  const onListening = () => {
+    if (typeof LISTEN_TARGET === 'number') {
       console.log(`Coffee O'Clock Nepal server running on http://0.0.0.0:${LISTEN_TARGET}`);
-    });
-  } else {
-    app.listen(LISTEN_TARGET, () => {
+    } else {
       console.log(`Coffee O'Clock Nepal server listening on ${LISTEN_TARGET}`);
-    });
-  }
+    }
+  };
+
+  const server =
+    typeof LISTEN_TARGET === 'number'
+      ? app.listen(LISTEN_TARGET, '0.0.0.0', onListening)
+      : app.listen(LISTEN_TARGET, onListening);
+
+  server.on('error', (err) => {
+    console.error('[Server Listen Error]', err.message);
+  });
 }
 
-startServer();
+startServer().catch((err) => {
+  console.error('[Server Startup Failed]', err);
+  process.exitCode = 1;
+});

@@ -34,7 +34,11 @@ export function StorefrontFooter({ onNavigate, onOpenAdmin }: StorefrontFooterPr
     if (safeHref.startsWith('/')) {
       onNavigate(safeHref);
     } else if (item.openInNewTab) {
-      window.open(safeHref, '_blank', 'noopener,noreferrer');
+      const a = document.createElement('a');
+      a.href = safeHref;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.click();
     } else {
       window.location.assign(safeHref);
     }

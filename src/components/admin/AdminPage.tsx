@@ -133,6 +133,41 @@ export function AdminPage({ onExitAdmin }: AdminPageProps) {
             <div className="py-12 text-center text-xs text-[#6B635B]">
               Checking server authentication status...
             </div>
+          ) : authStatus?.runtime === 'offline' ? (
+            <div className="space-y-4">
+              <div className="text-xs text-[#78350F] bg-[#FEF3C7] border border-[#F59E0B]/40 rounded-lg px-4 py-3.5 space-y-2 leading-relaxed">
+                <p className="font-semibold text-[#171412]">
+                  Cannot reach the Node.js backend (<span className="font-mono">/api</span>)
+                </p>
+                <p>
+                  Make sure your Node.js app is started in cPanel (<strong>Setup Node.js App</strong>{' '}
+                  with startup file <span className="font-mono">server.cjs</span>) and that requests
+                  to <span className="font-mono">/api/*</span> are routed to the Node.js application.
+                </p>
+              </div>
+              <div className="flex items-center justify-between gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={() => onExitAdmin('/')}
+                  className="text-xs font-medium text-[#5C554E] hover:text-[#171412] cursor-pointer"
+                >
+                  Return to site
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setChecking(true);
+                    refreshAuthStatus().then((status) => {
+                      setMode(status.mode === 'setup-required' ? 'setup' : 'login');
+                      setChecking(false);
+                    });
+                  }}
+                  className="px-4 py-2 text-xs font-semibold text-white bg-[#171412] hover:bg-[#07503F] rounded-md cursor-pointer"
+                >
+                  Re-check Connection
+                </button>
+              </div>
+            </div>
           ) : authStatus?.runtime === 'cloudflare-pages' &&
             mode === 'setup' &&
             !authStatus.kvBound ? (

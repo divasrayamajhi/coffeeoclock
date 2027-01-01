@@ -25,7 +25,18 @@ import { formatNpr } from '../../utils/mediaUtils';
 import { useResolvedMediaUrl } from '../../utils/mediaStore';
 import { MediaRenderer } from '../MediaRenderer';
 import { ParallaxFrame, ScrollReveal } from '../ScrollMotion';
+import { ViewOnlyPdfViewer } from '../ViewOnlyPdfViewer';
 import { CmsFormEmbed } from './CmsFormEmbed';
+
+function isSafePdfHref(url: string): boolean {
+  return (
+    url.startsWith('https://') ||
+    url.startsWith('http://') ||
+    url.startsWith('/') ||
+    url.startsWith('blob:') ||
+    url.startsWith('data:application/pdf')
+  );
+}
 
 interface EventDetailViewProps {
   event: WorkshopEvent;
@@ -580,7 +591,7 @@ function EventPdfRow({
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          {resolvedUrl && (
+          {resolvedUrl && isSafePdfHref(resolvedUrl) && (
             <>
               <button
                 type="button"
@@ -626,9 +637,13 @@ function EventPdfRow({
         </div>
       </div>
 
-      {isOpen && resolvedUrl && (
-        <div className="border-t border-black/10 bg-[#F2F2EE]">
-          <iframe src={resolvedUrl} title={doc.title} className="w-full h-[480px] border-0" />
+      {isOpen && resolvedUrl && isSafePdfHref(resolvedUrl) && (
+        <div className="border-t border-black/10 p-3 sm:p-4 bg-[#F2F2EE]">
+          <ViewOnlyPdfViewer
+            fileUrl={doc.fileUrl}
+            title={doc.title}
+            accentColor={theme.accentColor}
+          />
         </div>
       )}
     </div>
